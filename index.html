@@ -100,7 +100,7 @@ function line(){
 }
 const av=h=>`<div class="av" style="background:${CC[h.c]}22;color:${CC[h.c]}">${esc(h.n.slice(0,3).toUpperCase())}</div>`;
 const tile=(l,v,c)=>`<div class="tile"><span class="mut">${l}</span><b class="${c||''}">${v}</b></div>`;
-function head(){return `<header><div><span class="brand">Net Worth</span><div class="mut" id="st" style="font-size:11px">${window.ST||(window.refresh?'':'Manual prices')}</div></div><div style="display:flex;gap:8px;align-items:center"><label class="fx">$1=€<input type="number" step="0.0001" value="${S.fx}" onchange="S.fx=parseFloat(this.value)||S.fx;save()"></label><div class="seg"><button class="${D()?'':'on'}" onclick="S.disp='EUR';save()">€</button><button class="${D()?'on':''}" onclick="S.disp='USD';save()">$</button></div></div></header>`}
+function head(){return `<header><div><span class="brand">Net Worth</span><div class="mut" id="st" style="font-size:11px">${window.ST||(window.refresh?'':'Manual prices')}</div></div><div style="display:flex;gap:8px;align-items:center"><label class="fx">$1=€<input type="number" step="0.0001" value="${(+S.fx).toFixed(4)}" ${S.fxt&&Date.now()-S.fxt<2.6e8?'readonly title="Updates automatically"':''} onchange="S.fx=parseFloat(this.value)||S.fx;save()"></label><div class="seg"><button class="${D()?'':'on'}" onclick="S.disp='EUR';save()">€</button><button class="${D()?'on':''}" onclick="S.disp='USD';save()">$</button></div></div></header>`}
 const V={
 Overview(){
   if(!S.h.length)return `<div class="card hero"><h2>Welcome</h2><p>Add your first asset with the + button to see your net worth, allocation and history.</p><button class="btn" onclick="hs()">Add asset</button> <button class="btn g" onclick="sample()">Load sample data</button></div>`;

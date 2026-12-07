@@ -1,4 +1,4 @@
-// Runs inside the Android app. CapacitorHttp makes fetch() go through native HTTP, so there is no CORS limit.
+// Runs inside the Android app. CapacitorHttp makes fetch() use native HTTP, so there is no CORS limit.
 const CG='https://api.coingecko.com/api/v3',YF='https://query1.finance.yahoo.com';
 const J=async(u,o)=>{const r=await fetch(u,o);return r.json()};
 const YJ=u=>J(u,{headers:{'User-Agent':'Mozilla/5.0'}});
@@ -17,8 +17,7 @@ async function doSearch(q){
   if(q.length<2){$('sr').innerHTML='';return}
   const [c,y]=await Promise.allSettled([J(CG+'/search?query='+encodeURIComponent(q)),YJ(YF+'/v1/finance/search?q='+encodeURIComponent(q)+'&quotesCount=6&newsCount=0')]);
   RES=[];
-  const yq=(y.value&&y.value.quotes)||[];
-  yq.filter(x=>['EQUITY','ETF','FUTURE'].includes(x.quoteType)).slice(0,6).forEach(x=>RES.push({l:x.symbol,s:(x.shortname||'')+' · '+x.exchDisp,src:{t:'yf',sym:x.symbol},c:x.symbol.endsWith('.AT')?'Greek stocks':x.quoteType==='FUTURE'?'Commodities':'US stocks'}));
+  ((y.value&&y.value.quotes)||[]).filter(x=>['EQUITY','ETF','FUTURE'].includes(x.quoteType)).slice(0,6).forEach(x=>RES.push({l:x.symbol,s:(x.shortname||'')+' · '+x.exchDisp,src:{t:'yf',sym:x.symbol},c:x.symbol.endsWith('.AT')?'Greek stocks':x.quoteType==='FUTURE'?'Commodities':'US stocks'}));
   ((c.value&&c.value.coins)||[]).slice(0,6).forEach(x=>RES.push({l:x.symbol.toUpperCase(),s:x.name,src:{t:'cg',id:x.id},c:'Crypto'}));
   $('sr').innerHTML=RES.map((x,i)=>`<div class="row" onclick="choose(${i})" style="cursor:pointer"><span><b>${esc(x.l)}</b> <span class="mut">${esc(x.s)}</span></span><span class="mut">${x.src.t==='cg'?'Crypto':'Stock'}</span></div>`).join('')||('<p class="mut">'+(c.status==='rejected'&&y.status==='rejected'?'Search unavailable. Check your internet connection.':'No results')+'</p>');
 }
@@ -31,7 +30,14 @@ async function choose(i){
     $('sr').innerHTML='<p class="pos">'+esc(x.l)+' at '+sym(r.cur)+r.p+'. Now add quantity and account below.</p>';
   }catch(e){$('sr').innerHTML='<p class="neg">Price unavailable</p>'}
 }
+async function fxUpdate(){
+  let r;
+  try{r=(await J('https://api.frankfurter.dev/v1/latest?base=USD&symbols=EUR')).rates.EUR}catch(e){}
+  if(!r){try{r=(await J('https://open.er-api.com/v6/latest/USD')).rates.EUR}catch(e){}}
+  if(r>0.3&&r<2){S.fx=r;S.fxt=Date.now()}
+}
 async function refresh(){
+  await fxUpdate();
   const hs=S.h.filter(h=>h.src);
   const ids=[...new Set(hs.filter(h=>h.src.t==='cg').map(h=>h.src.id))];
   if(ids.length){const d=await J(CG+'/simple/price?ids='+ids.join(',')+'&vs_currencies=usd');hs.forEach(h=>{if(h.src.t==='cg'&&d[h.src.id]){h.p=d[h.src.id].usd;h.cur='USD'}})}
@@ -85,12 +91,12 @@ async function syncSol(){
   });
 }
 
-/* ---------- UI hooks into the existing app ---------- */
+/* ---------- hooks into the app ---------- */
 const _add=addH;
 addH=function(){const n=S.h.length;_add();if(S.h.length>n&&pick){S.h[S.h.length-1].src=pick;pick=null;save()}};
-V.Connect=()=>`<div class="card"><h2>Live prices</h2><p class="mut">Assets added through search update automatically.</p><div style="display:flex;gap:10px;align-items:center"><button class="btn" onclick="run(refresh)">Refresh all prices</button></div></div>
+V.Connect=()=>`<div class="card"><h2>Live prices</h2><p class="mut">Prices and the USD/EUR rate refresh every minute while the app is open.</p><button class="btn" onclick="run(refresh)">Refresh now</button></div>
 <div class="card"><h2>Phantom (Solana)</h2><p class="mut">Public wallet address only. No keys or signing.</p><div class="f"><input id="sa" class="full" placeholder="Wallet address" value="${esc(localStorage.getItem('sol_addr')||'')}"><button class="btn full" onclick="syncSol()">Sync wallet</button></div></div>
 <div class="card"><h2>OKX (read-only key)</h2><p class="mut">Stored encrypted on this phone. Fields stay empty once saved.</p><div class="f"><input id="ok" class="full" placeholder="API key"><input id="os" placeholder="Secret"><input id="op" placeholder="Passphrase"><input id="oh" class="full" placeholder="Host (EEA accounts may need https://eea.okx.com)"><button class="btn full" onclick="syncOkx()">Save &amp; sync OKX</button></div></div>`;
 render();
-const auto=()=>{if(!S.h.some(h=>h.src))return;refresh().then(()=>msg('● Live · '+new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}))).catch(()=>msg('Offline · prices may be outdated'))};
+const auto=()=>{refresh().then(()=>msg('● Live · '+new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}))).catch(()=>msg('Offline · prices may be outdated'))};
 auto();setInterval(auto,60000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)auto()});
