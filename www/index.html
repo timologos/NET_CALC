@@ -48,7 +48,19 @@ nav button.on{color:var(--tx)}
 .sh{position:fixed;inset:0;background:#000a;display:none;align-items:flex-end;z-index:20}.sh.on{display:flex}
 .sh>div{width:100%;max-width:640px;margin:0 auto;background:var(--card);border:1px solid var(--bd);border-radius:24px 24px 0 0;padding:20px 18px calc(22px + env(safe-area-inset-bottom,0px));max-height:90%;overflow:auto}
 .ts{position:fixed;left:50%;top:calc(14px + env(safe-area-inset-top,0px));transform:translateX(-50%);background:var(--neg);color:#1a0a0e;padding:10px 16px;border-radius:12px;font-weight:600;opacity:0;pointer-events:none;transition:.2s;z-index:30}.ts.on{opacity:1}
-</style></head><body><main><div id="app"></div></main>
+body{font-variant-numeric:tabular-nums}
+.btn,.ib,.chip,nav button,.fab,.seg button{transition:transform .12s ease,opacity .12s}
+.btn:active,.ib:active,.chip:active,nav button:active,.fab:active,.seg button:active{transform:scale(.95);opacity:.85}
+@keyframes rise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+#app.enter>*{animation:rise .35s ease both}
+#app.enter>*:nth-child(2){animation-delay:.04s}#app.enter>*:nth-child(3){animation-delay:.08s}#app.enter>*:nth-child(4){animation-delay:.12s}#app.enter>*:nth-child(5){animation-delay:.16s}#app.enter>*:nth-child(n+6){animation-delay:.2s}
+@keyframes up{from{transform:translateY(40px);opacity:0}to{transform:none;opacity:1}}@keyframes fade{from{opacity:0}to{opacity:1}}
+.sh.on{animation:fade .2s}.sh.on>div{animation:up .28s cubic-bezier(.2,.8,.2,1)}
+.ts{transition:opacity .2s}.ts.ok{background:var(--pos)}
+.bar i{transition:width .6s ease}
+#pb{position:fixed;top:env(safe-area-inset-top,0px);left:0;width:100%;height:2px;z-index:40;opacity:0;transition:opacity .2s;background:linear-gradient(90deg,transparent,var(--ac),transparent) no-repeat;background-size:40% 100%;animation:pbm 1s linear infinite}
+#pb.on{opacity:1}@keyframes pbm{from{background-position:-40% 0}to{background-position:140% 0}}
+</style></head><body><div id="pb"></div><main><div id="app"></div></main>
 <nav id="nav"></nav><button class="fab" id="fab" onclick="tab==='Cash flow'?ts():hs()" aria-label="Add">+</button>
 <div class="sh" id="sh" onclick="if(event.target===this)closeSheet()"><div id="shc"></div></div><div class="ts" id="ts"></div>
 <script>
@@ -83,7 +95,14 @@ function save(){
 }
 function sheet(h){$('shc').innerHTML=h;$('sh').className='sh on'}
 function closeSheet(){$('sh').className='sh'}
-function toast(t){const e=$('ts');e.textContent=t;e.className='ts on';setTimeout(()=>e.className='ts',2400)}
+function pb(on){$('pb').className=on?'on':''}
+function go(k){tab=k;render();scrollTo(0,0);const a=$('app');a.classList.remove('enter');void a.offsetWidth;a.classList.add('enter');setTimeout(()=>a.classList.remove('enter'),700)}
+function animNum(el,from,to){if(from===to)return;const t0=performance.now();(function f(t){const k=Math.min(1,(t-t0)/650),e=1-Math.pow(1-k,3);el.textContent=eur(from+(to-from)*e);if(k<1)requestAnimationFrame(f)})(t0)}
+const dch=h=>h.pv>0&&h.src?{a:toE((h.p-h.pv)*h.q,h.cur),pc:(h.p/h.pv-1)*100}:null;
+const chTx=(a,pc)=>`<span class="${a>=0?'pos':'neg'}">${a>=0?'+':'\u2212'}${eur(Math.abs(a))} (${pc>=0?'+':'\u2212'}${Math.abs(pc).toFixed(2)}%)</span>`;
+const dtx=(h,fb)=>{const d=dch(h);return d?chTx(d.a,d.pc):fb};
+function dayLine(){let a=0,n=0;S.h.forEach(h=>{const d=dch(h);if(d){a+=d.a;n++}});if(!n)return '';const b=total()-a;return `<div style="margin-top:2px">Today ${chTx(a,b>0?a/b*100:0)}</div>`}
+function toast(t,ok){const e=$('ts');e.textContent=t;e.className='ts on'+(ok?' ok':'');clearTimeout(window.tt);window.tt=setTimeout(()=>e.className='ts',ok?1800:4500)}
 function ask(t,f){cb=f;sheet(`<h3>${t}</h3><div class="f"><button class="btn g" onclick="closeSheet()">Cancel</button><button class="btn d" onclick="closeSheet();cb()">Delete</button></div>`)}
 function group(a,f){const m={};a.forEach(x=>{const k=f(x);m[k]=(m[k]||0)+val(x)});return Object.entries(m).map(([k,v])=>({k,v})).filter(x=>x.v>0).sort((a,b)=>b.v-a.v)}
 function donut(it,cf){
@@ -103,19 +122,19 @@ const tile=(l,v,c)=>`<div class="tile"><span class="mut">${l}</span><b class="${
 function head(){return `<header><div><span class="brand">Net Worth</span><div class="mut" id="st" style="font-size:11px">${window.ST||(window.refresh?'':'Manual prices')}</div></div><div style="display:flex;gap:8px;align-items:center"><label class="fx">$1=€<input type="number" step="0.0001" value="${(+S.fx).toFixed(4)}" ${S.fxt&&Date.now()-S.fxt<2.6e8?'readonly title="Updates automatically"':''} onchange="S.fx=parseFloat(this.value)||S.fx;save()"></label><div class="seg"><button class="${D()?'':'on'}" onclick="S.disp='EUR';save()">€</button><button class="${D()?'on':''}" onclick="S.disp='USD';save()">$</button></div></div></header>`}
 const V={
 Overview(){
-  if(!S.h.length)return `<div class="card hero"><h2>Welcome</h2><p>Add your first asset with the + button to see your net worth, allocation and history.</p><button class="btn" onclick="hs()">Add asset</button> <button class="btn g" onclick="sample()">Load sample data</button></div>`;
+  if(!S.h.length)return `<div class="card hero"><h2>Welcome</h2><p>Add your first asset with the + button to see your net worth, allocation and history.</p><button class="btn" onclick="hs()">Add asset</button></div>`;
   const T=total(),f=S.s[0],ch=f?T-f.v:0,cash=S.h.filter(h=>h.c==='Cash').reduce((a,h)=>a+val(h),0),top=[...S.h].sort((a,b)=>val(b)-val(a)).slice(0,5);
   const cm=today().slice(0,7),mi=S.t.filter(x=>x.d.startsWith(cm)&&x.ty==='in').reduce((a,x)=>a+tv(x),0),mo=S.t.filter(x=>x.d.startsWith(cm)&&x.ty==='out').reduce((a,x)=>a+tv(x),0);
-  return `<div class="card hero"><h2>Total net worth</h2><div class="big">${eur(T)}</div>${S.s.length>1?`<div class="${ch>=0?'pos':'neg'}">${ch>=0?'+':'−'}${eur(Math.abs(ch))} (${f.v?(ch/f.v*100).toFixed(1):0}%) since ${f.d}</div>`:'<div class="mut">Tracking started today</div>'}${line()}</div>
+  return `<div class="card hero"><h2>Total net worth</h2><div class="big" id="nw" data-v="${T}">${eur(T)}</div>${dayLine()}${S.s.length>1?`<div class="${ch>=0?'pos':'neg'}">${ch>=0?'+':'−'}${eur(Math.abs(ch))} (${f.v?(ch/f.v*100).toFixed(1):0}%) since ${f.d}</div>`:'<div class="mut">Tracking started today</div>'}${line()}</div>
   <div class="tiles">${tile('Invested',eur(T-cash))}${tile('Cash',eur(cash))}${tile('Month net',(mi-mo>=0?'+':'')+eur(mi-mo),mi-mo>=0?'pos':'neg')}</div>
   <div class="card"><h2>Allocation</h2>${donut(group(S.h,h=>h.c),x=>CC[x.k])}</div>
-  <div class="card"><h2>Top positions</h2>${top.map(h=>`<div class="r">${av(h)}<div class="g"><b>${esc(h.n)}</b><div class="bar"><i style="width:${val(h)/T*100}%;background:${CC[h.c]}"></i></div></div><div class="rt"><b>${eur(val(h))}</b><div class="mut">${(val(h)/T*100).toFixed(1)}%</div></div></div>`).join('')}</div>
+  <div class="card"><h2>Top positions</h2>${top.map(h=>`<div class="r">${av(h)}<div class="g"><b>${esc(h.n)}</b><div class="bar"><i style="width:${val(h)/T*100}%;background:${CC[h.c]}"></i></div></div><div class="rt"><b>${eur(val(h))}</b><div class="mut">${dtx(h,(val(h)/T*100).toFixed(1)+'%')}</div></div></div>`).join('')}</div>
   <div class="card"><h2>By account</h2>${group(S.h,h=>h.a).map((x,i)=>`<div style="margin-bottom:12px"><div class="sp"><span>${esc(x.k)}</span><b>${eur(x.v)}</b></div><div class="bar"><i style="width:${x.v/T*100}%;background:${COL[i%8]}"></i></div></div>`).join('')}</div>`;
 },
 Assets(){
   const T=total(),L=S.h.filter(h=>flt==='All'||h.c===flt).sort((a,b)=>val(b)-val(a));
   return `<div class="chips">${['All',...CATS].map(c=>`<button class="chip ${c===flt?'on':''}" onclick="flt='${c}';render()">${c}</button>`).join('')}</div>
-  <div class="card"><div class="sp" style="margin-bottom:6px"><h2>${L.length} holdings</h2>${window.refresh?'<button class="chip" onclick="run(refresh)">Refresh</button>':''}</div>${L.length?L.map(h=>`<div class="r">${av(h)}<div class="g" onclick="hs('${h.id}')"><b>${esc(h.n)}</b><div class="mut">${h.c} · ${esc(h.a)} · ${num(h.q)} × ${sym(h.cur)}${num(h.p)}</div></div><div class="rt"><b>${eur(val(h))}</b><div class="mut">${T?(val(h)/T*100).toFixed(1):0}%</div></div><button class="ib" onclick="hs('${h.id}')" aria-label="Edit">Edit</button><button class="ib" onclick="delH('${h.id}')" aria-label="Delete">Delete</button></div>`).join(''):'<p class="mut">Nothing here yet. Tap + to add an asset.</p>'}</div>
+  <div class="card"><div class="sp" style="margin-bottom:6px"><h2>${L.length} holdings</h2>${window.refresh?'<button class="chip" onclick="run(refresh)">Refresh</button>':''}</div>${L.length?L.map(h=>`<div class="r">${av(h)}<div class="g" onclick="hs('${h.id}')"><b>${esc(h.n)}</b><div class="mut">${h.c} · ${esc(h.a)} · ${num(h.q)} × ${sym(h.cur)}${num(h.p)}</div></div><div class="rt"><b>${eur(val(h))}</b><div class="mut">${dtx(h,(T?(val(h)/T*100).toFixed(1):0)+'%')}</div></div><button class="ib" onclick="hs('${h.id}')" aria-label="Edit">Edit</button><button class="ib" onclick="delH('${h.id}')" aria-label="Delete">Delete</button></div>`).join(''):'<p class="mut">Nothing here yet. Tap + to add an asset.</p>'}</div>
   <div class="card"><h2>Backup</h2><textarea id="bk" rows="3" placeholder="Paste a backup here to restore"></textarea><div class="f" style="margin-top:10px"><button class="btn g" onclick="$('bk').value=JSON.stringify(S)">Show backup</button><button class="btn g" onclick="restore()">Restore</button></div></div>`;
 },
 'Cash flow'(){
@@ -130,8 +149,8 @@ Assets(){
   <div class="card"><h2>Recent transactions</h2>${S.t.length?S.t.map((x,i)=>({...x,i})).sort((a,b)=>b.d.localeCompare(a.d)).slice(0,20).map(x=>`<div class="r"><div class="av" style="background:${x.ty==='in'?'#34d39922':'#fb718522'};color:${x.ty==='in'?'var(--pos)':'var(--neg)'}">${x.ty==='in'?'In':'Out'}</div><div class="g"><b>${esc(x.c||'Other')}</b><div class="mut">${x.d}${x.n?' · '+esc(x.n):''}${nm(x.k)?' · '+esc(nm(x.k).n):''}</div></div><b class="${x.ty==='in'?'pos':'neg'}">${x.ty==='in'?'+':'-'}${eur(tv(x))}</b><button class="ib" onclick="delT(${x.i})" aria-label="Delete">Delete</button></div>`).join(''):'<p class="mut">No transactions yet. Tap + to add one.</p>'}</div>`;
 }};
 function render(){
-  $('nav').innerHTML=Object.keys(V).map(k=>`<button class="${k===tab?'on':''}" onclick="tab='${k}';render();scrollTo(0,0)">${ICON[k]||''}${k}</button>`).join('');
-  $('app').innerHTML=head()+V[tab]();$('fab').style.display=tab==='Connect'?'none':'block';
+  $('nav').innerHTML=Object.keys(V).map(k=>`<button class="${k===tab?'on':''}" onclick="go('${k}')">${ICON[k]||''}${k}</button>`).join('');
+  $('app').innerHTML=head()+V[tab]();$('fab').style.display=tab==='Connect'?'none':'block';const nw=$('nw');if(nw){const v=+nw.dataset.v;animNum(nw,window.LNW===undefined?0:window.LNW,v);window.LNW=v}
 }
 function hs(id){
   const h=S.h.find(x=>x.id===id)||{};E=id||null;if(typeof pick!=='undefined')pick=null;
@@ -145,9 +164,9 @@ function addH(){
   if(!n||isNaN(q)||isNaN(p))return toast('Please fill in name, quantity and price');
   const o={n,c,a:$('ha').value,q,p,cur:$('hu').value};
   if(E)Object.assign(S.h.find(h=>h.id===E),o);else S.h.push({id:uid(),...o});
-  E=null;closeSheet();save();
+  const was=E;E=null;closeSheet();save();toast(was?'Changes saved':'Asset added',1);
 }
-function delH(id){ask('Delete this holding?',()=>{S.h=S.h.filter(h=>h.id!==id);save()})}
+function delH(id){ask('Delete this holding?',()=>{S.h=S.h.filter(h=>h.id!==id);save();toast('Holding deleted',1)})}
 function ts(){
   const cash=S.h.filter(h=>h.c==='Cash');
   sheet(`<h3>Add transaction</h3><div class="f"><select id="tt"><option value="out">Expense</option><option value="in">Income</option></select><input id="ta" type="number" step="any" placeholder="Amount"><select id="tu"><option>EUR</option><option>USD</option></select><select id="tc">${opts(TC)}</select>
@@ -158,14 +177,12 @@ function addT(){
   const x={ty:$('tt').value,a,cur:$('tu').value,c:$('tc').value,n:$('tn').value.trim(),d:$('td').value||today(),k:$('tk').value};
   const h=S.h.find(h=>h.id===x.k);
   if(h){x.hd=(h.cur==='USD'?tv(x)/S.fx:tv(x))*(x.ty==='in'?1:-1);h.p=Math.round((h.p+x.hd)*100)/100}
-  S.t.push(x);closeSheet();save();
+  S.t.push(x);closeSheet();save();toast('Transaction added',1);
 }
-function delT(i){ask('Delete this transaction?',()=>{const x=S.t[i],h=x&&S.h.find(h=>h.id===x.k);if(h&&x.hd)h.p=Math.round((h.p-x.hd)*100)/100;S.t.splice(i,1);save()})}
+function delT(i){ask('Delete this transaction?',()=>{const x=S.t[i],h=x&&S.h.find(h=>h.id===x.k);if(h&&x.hd)h.p=Math.round((h.p-x.hd)*100)/100;if(x&&x.x)S.dx=(S.dx||[]).concat(x.x);S.t.splice(i,1);save();toast('Transaction deleted',1)})}
 function restore(){try{const o=JSON.parse($('bk').value);if(o.h&&o.t){S=Object.assign({h:[],t:[],s:[],fx:0.9,disp:'EUR'},o);save()}}catch(e){toast('That backup could not be read')}}
-function sample(){
-  S.h=[{n:'NVDA',c:'US stocks',a:'Freedom24',q:5,p:130},{n:'Cash EUR',c:'Cash',a:'Freedom24',q:1,p:800},{n:'SOL',c:'Crypto',a:'Phantom',q:12,p:150},{n:'BTC',c:'Crypto',a:'OKX',q:.05,p:85000},{n:'OPAP',c:'Greek stocks',a:'Piraeus Bank',q:100,p:17},{n:'Checking',c:'Cash',a:'Alpha Bank',q:1,p:2400},{n:'Gold',c:'Commodities',a:'Revolut',q:1,p:600}];
-  S.h.forEach(h=>{h.id=uid();h.cur=h.c==='Cash'?'EUR':'USD'});const ck=S.h.find(h=>h.n==='Checking').id;
-  S.t=[{ty:'in',a:2200,c:'Salary',d:today()},{ty:'out',a:6,c:'Food',n:'Coffee',d:today()},{ty:'out',a:450,c:'Bills',n:'Rent',d:today()}].map(x=>({...x,cur:'EUR',k:ck}));save();
-}
 render();
+let ty0=null;
+document.addEventListener('touchstart',e=>{ty0=scrollY<=0?e.touches[0].clientY:null},{passive:true});
+document.addEventListener('touchend',e=>{if(ty0!==null&&e.changedTouches[0].clientY-ty0>110&&window.refresh&&!$('sh').classList.contains('on'))run(refresh);ty0=null},{passive:true});
 </script><script src="connectors.js"></script></body></html>
