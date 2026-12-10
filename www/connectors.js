@@ -1,17 +1,23 @@
 // Runs inside the Android app. CapacitorHttp makes fetch() use native HTTP, so there is no CORS limit.
 const CG='https://api.coingecko.com/api/v3',YF='https://query1.finance.yahoo.com';
-const J=async(u,o)=>{const r=await fetch(u,o);if(!r.ok)throw new Error('HTTP '+r.status);return r.json()};
-const JX=async(u,o)=>{
+const CHTTP=window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.CapacitorHttp;
+async function http(u,o={}){
+  if(CHTTP){
+    let r;try{r=await CHTTP.request({url:u,method:o.method||'GET',headers:o.headers||{},data:o.data!==undefined?o.data:o.body,responseType:'text',connectTimeout:15000,readTimeout:20000})}catch(e){throw new Error('Network error: '+(e.message||e))}
+    return{status:r.status,text:typeof r.data==='string'?r.data:JSON.stringify(r.data)};
+  }
   let r;try{r=await fetch(u,o)}catch(e){throw new Error('Network error: '+e.message)}
-  const t=await r.text();try{return JSON.parse(t)}catch(e){throw new Error('Unexpected reply (HTTP '+r.status+'): '+t.slice(0,90))}
-};
+  return{status:r.status,text:await r.text()};
+}
+const J=async(u,o)=>{const r=await http(u,o);if(r.status<200||r.status>=300)throw new Error('HTTP '+r.status);return JSON.parse(r.text)};
+const JX=async(u,o)=>{const r=await http(u,o);try{return JSON.parse(r.text)}catch(e){throw new Error('Unexpected reply (HTTP '+r.status+'): '+r.text.slice(0,90))}};
 const H1={headers:{'User-Agent':'Mozilla/5.0','Accept':'application/json'}};
 const YJ=u=>J(u,H1),CJ=u=>J(u,H1);
 const SP=window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.SecureStoragePlugin;
 const sec={
-  async set(k,v){try{SP?await SP.set({key:k,value:v}):localStorage.setItem('s_'+k,v)}catch(e){}},
-  async get(k){try{return SP?(await SP.get({key:k})).value:localStorage.getItem('s_'+k)}catch(e){return null}},
-  async del(k){try{SP?await SP.remove({key:k}):localStorage.removeItem('s_'+k)}catch(e){}}
+  async set(k,v){try{if(SP){await SP.set({key:k,value:v});return}}catch(e){}try{localStorage.setItem('s_'+k,v)}catch(e){}},
+  async get(k){try{if(SP){const r=await SP.get({key:k});if(r&&r.value)return r.value}}catch(e){}try{return localStorage.getItem('s_'+k)}catch(e){return null}},
+  async del(k){try{if(SP)await SP.remove({key:k})}catch(e){}try{localStorage.removeItem('s_'+k)}catch(e){}}
 };
 const ls=k=>{try{return JSON.parse(localStorage.getItem(k))||[]}catch(e){return []}};
 const put=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
@@ -73,15 +79,17 @@ async function fxUpdate(){
 }
 async function refresh(){
   await fxUpdate();
-  const hs=S.h.filter(h=>h.src);
+  const hs=S.h.filter(h=>h.src);hs.forEach(h=>{h._o=h.p});
   const ids=[...new Set(hs.filter(h=>h.src.t==='cg').map(h=>h.src.id))];
   if(ids.length){try{const d=await CJ(CG+'/simple/price?ids='+ids.join(',')+'&vs_currencies=usd&include_24hr_change=true');hs.forEach(h=>{const o=d[h.src.id];if(h.src.t==='cg'&&o){h.p=o.usd;h.pv=o.usd_24h_change!=null?o.usd/(1+o.usd_24h_change/100):0;h.cur='USD'}})}catch(e){}}
   await Promise.all(hs.filter(h=>h.src.t==='yf').map(async h=>{try{const m=await yfPrice(h.src.sym);h.p=m.p;h.pv=m.pv;h.cur=m.cur}catch(e){}}));
-  save();
+  hs.forEach(h=>{if(h._o!==undefined&&h.p!==h._o)h.fl=h.p>h._o?1:-1;delete h._o});
+  save();setTimeout(()=>{S.h.forEach(h=>{delete h.fl})},1600);
 }
 
 /* ---------- synced holdings ---------- */
 function setSync(tag,acct,rows){
+  S.hd='';
   S.h=S.h.filter(h=>h.sync!==tag);
   const m={};
   rows.forEach(r=>{
@@ -106,14 +114,14 @@ const BE={10002:'The phone clock is too far off.',10003:'Invalid API key. Bybit 
 const bybitErr=(c,m)=>(BE[c]?BE[c]+' ':'')+'(Bybit '+c+': '+m+')';
 async function cardTx(call){
   const P={type:'SIDE_QUERY_FINANCIAL_ALL',limit:100,page:1};
-  let r;try{r=await call('POST','/v5/card/transaction/query-asset-records',P)}catch(e){if(e.code===10004)r=await call('POST','/v5/card/transaction/query-asset-records',P,true);else throw e}
+  let r;try{r=await call('POST','/v5/card/transaction/query-asset-records',P,true)}catch(e){if(e.code===10004)r=await call('POST','/v5/card/transaction/query-asset-records',P);else throw e}
   const out=[];
   for(const x of r.data||[]){
     if(x.tradeStatus==='2'||x.status==='2')continue;
     const ty=['3','7'].includes(x.side)?'out':x.side==='5'?'in':null;if(!ty)continue;
     let a=Math.abs(+x.basicAmount||+x.billAmount||0),cur=x.basicCurrency||'USD';if(!a)continue;
     if(cur!=='USD'&&cur!=='EUR'){try{a*=await toEUR(cur);cur='EUR'}catch(e){continue}}
-    out.push({ty,a,cur,c:x.merchCategoryDesc||'Card',n:x.merchName||'',d:new Date(x.txnCreate).toISOString().slice(0,10),k:'',x:'bb'+x.txnId});
+    out.push({ty,a,cur,c:x.merchCategoryDesc||'Card',n:x.merchName||'',d:ymd(new Date(+x.txnCreate||x.txnCreate)),k:'',x:'bb'+x.txnId});
   }
   return out;
 }
@@ -153,7 +161,7 @@ const EX={
     const d=new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(nonce+body)));
     const pb2=new TextEncoder().encode(path),m=new Uint8Array(pb2.length+d.length);m.set(pb2);m.set(d,pb2.length);
     const sig=b64(await hmac(Uint8Array.from(atob(c.secret),x=>x.charCodeAt(0)),m,'SHA-512'));
-    const r=await JX(c.host+path,{method:'POST',headers:{'API-Key':c.key,'API-Sign':sig,'Content-Type':'application/x-www-form-urlencoded'},body});
+    const r=await JX(c.host+path,{method:'POST',headers:{'API-Key':c.key,'API-Sign':sig,'Content-Type':'application/x-www-form-urlencoded'},data:{nonce},body});
     if(r.error&&r.error.length)throw new Error(r.error[0]);
     const rows=[];
     for(const [k,v] of Object.entries(r.result)){
@@ -170,18 +178,19 @@ async function addEx(){
   if(t==='okx'&&!p)return toast('OKX needs a passphrase');
   const id=uid();
   await sec.set('ex_'+id,JSON.stringify({key:k,secret:s,pass:p,host:$('eh').value.trim()}));
-  put('exs',[...exs(),{id,type:t,label:$('en').value.trim()||EX[t].n}]);render();syncEx(id);
+  put('exs',[...exs(),{id,type:t,label:$('en').value.trim()||EX[t].n}]);['en','ek','es','ep','eh'].forEach(k=>delete DR[k]);window.CLR=1;render();syncEx(id);
 }
 async function syncEx(id,q){
   const e=exs().find(x=>x.id===id);if(!e)return;pb(1);
+  let c=null;
   try{
-    const c=JSON.parse(await sec.get('ex_'+id));if(!c)throw new Error('Saved key not found. Remove the connection and add it again.');
+    c=JSON.parse(await sec.get('ex_'+id));if(!c)throw new Error('Saved key not found. Remove the connection and add it again.');
     c.host=c.host||EX[e.type].host;
     const rows=await EX[e.type].sync(c);setSync('ex:'+id,e.label,rows);
     const n=rows.tx?addExt(rows.tx):0;
     const note=rows.txErr?' · Card payments: '+rows.txErr:rows.tx?' · '+n+' new card payments':'';
     mark('exs',id,{ok:1,m:'Synced '+hm()+' · '+rows.length+' balances'+note});if(!q)toast(e.label+' synced',1);
-  }catch(err){mark('exs',id,{ok:0,m:String(err.message||err)});if(!q)toast('Sync failed. See details under the connection.')}
+  }catch(err){mark('exs',id,{ok:0,m:String(err.message||err)+(c?' [host: '+c.host+']':'')});if(!q)toast('Sync failed. See details under the connection.')}
   finally{pb(0)}
 }
 function delEx(id){ask('Remove this connection and its holdings?',async()=>{await sec.del('ex_'+id);put('exs',exs().filter(x=>x.id!==id));S.h=S.h.filter(h=>h.sync!=='ex:'+id);save();toast('Connection removed',1)})}
@@ -189,12 +198,12 @@ function delEx(id){ask('Remove this connection and its holdings?',async()=>{awai
 /* ---------- Solana wallets (public address only) ---------- */
 function addWallet(){
   const a=$('sa').value.trim();if(a.length<32)return toast('Enter a valid wallet address');
-  const w={id:uid(),addr:a,label:$('sl').value.trim()||'Phantom'};put('wal',[...wal(),w]);render();syncWallet(w.id);
+  const w={id:uid(),addr:a,label:$('sl').value.trim()||'Phantom'};put('wal',[...wal(),w]);['sl','sa'].forEach(k=>delete DR[k]);window.CLR=1;render();syncWallet(w.id);
 }
 async function syncWallet(id,q){
   const w=wal().find(x=>x.id===id);if(!w)return;pb(1);
   try{
-    const rpc=(m,p)=>JX('https://api.mainnet-beta.solana.com',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method:m,params:p})}).then(r=>{if(r.error)throw new Error(r.error.message);return r.result});
+    const rpc=(m,p)=>(o=>JX('https://api.mainnet-beta.solana.com',{method:'POST',headers:{'Content-Type':'application/json'},data:o,body:JSON.stringify(o)}))({jsonrpc:'2.0',id:1,method:m,params:p}).then(r=>{if(r.error)throw new Error(r.error.message);return r.result});
     const sol=(await rpc('getBalance',[w.addr])).value/1e9;
     const t=await rpc('getTokenAccountsByOwner',[w.addr,{programId:'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA'},{encoding:'jsonParsed'}]);
     const tk=t.value.map(x=>x.account.data.parsed.info).filter(i=>i.tokenAmount.uiAmount>0);
@@ -209,14 +218,49 @@ async function syncWallet(id,q){
 function delWallet(id){ask('Remove this wallet and its holdings?',()=>{put('wal',wal().filter(x=>x.id!==id));S.h=S.h.filter(h=>h.sync!=='sol:'+id);save();toast('Wallet removed',1)})}
 async function syncAll(q){for(const w of wal())await syncWallet(w.id,q);for(const e of exs())await syncEx(e.id,q)}
 
+/* ---------- asset detail data + history ---------- */
+const RG={'1D':['1d','5m'],'1W':['5d','30m'],'1M':['1mo','1d'],'1Y':['1y','1d'],'5Y':['5y','1wk']};
+async function assetChart(h,r){
+  if(h.src.t==='cg'){const d={'1D':1,'1W':7,'1M':30,'1Y':365,'5Y':1825}[r];const j=await CJ(CG+'/coins/'+h.src.id+'/market_chart?vs_currency=usd&days='+d);return{cur:'USD',pts:j.prices.map(([t,v])=>({d:new Date(t).toLocaleDateString(),v}))}}
+  const [rg,iv]=RG[r],j=(await YJ(YF+'/v8/finance/chart/'+encodeURIComponent(h.src.sym)+'?range='+rg+'&interval='+iv)).chart.result[0],q=j.indicators.quote[0].close;
+  const fm=r==='1D'||r==='1W'?{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}:{year:'numeric',month:'short',day:'numeric'};
+  return{cur:j.meta.currency,pts:j.timestamp.map((t,i)=>({d:new Date(t*1000).toLocaleString([],fm),v:q[i]})).filter(p=>p.v!=null)};
+}
+async function assetInfo(h){
+  const rows=[];
+  if(h.src.t==='yf'){
+    const m=(await YJ(YF+'/v8/finance/chart/'+encodeURIComponent(h.src.sym)+'?range=1d&interval=1d')).chart.result[0].meta,c=m.currency,P=v=>v!=null?fmtP(v,c):null;
+    rows.push(['Day range',m.regularMarketDayLow!=null?P(m.regularMarketDayLow)+' - '+P(m.regularMarketDayHigh):null],['52-week range',m.fiftyTwoWeekLow!=null?P(m.fiftyTwoWeekLow)+' - '+P(m.fiftyTwoWeekHigh):null],['Previous close',P(m.chartPreviousClose)],['Volume',m.regularMarketVolume?m.regularMarketVolume.toLocaleString('en'):null],['Exchange',m.fullExchangeName||m.exchangeName],['Type',m.instrumentType]);
+  }
+  if(h.c==='Crypto'){try{
+    const s=(h.src.t==='yf'?h.src.sym.replace(/-USD$/,''):h.n).toLowerCase(),a=(await CJ(CG+'/coins/markets?vs_currency=usd&symbols='+s))[0];
+    if(a)rows.push(['Market cap',a.market_cap?'$'+a.market_cap.toLocaleString('en'):null],['Rank',a.market_cap_rank?'#'+a.market_cap_rank:null],['24h volume',a.total_volume?'$'+a.total_volume.toLocaleString('en'):null],['All-time high',a.ath?'$'+a.ath.toLocaleString('en'):null],['Circulating supply',a.circulating_supply?Math.round(a.circulating_supply).toLocaleString('en'):null]);
+  }catch(e){}}
+  return rows.filter(r=>r[1]);
+}
+async function backfill(){
+  if(S.hd===today())return;
+  const ys=S.h.filter(h=>h.src&&h.src.t==='yf'&&h.c!=='Cash');if(!ys.length)return;
+  const ser=await Promise.all(ys.map(async h=>{try{
+    const j=(await YJ(YF+'/v8/finance/chart/'+encodeURIComponent(h.src.sym)+'?range=1y&interval=1d')).chart.result[0],cur=j.meta.currency;
+    const f=cur==='USD'?S.fx:cur==='EUR'?1:(cur==='GBp'||cur==='GBX')?await toEUR('GBP')/100:await toEUR(cur),m={};
+    j.timestamp.forEach((t,i)=>{const v=j.indicators.quote[0].close[i];if(v!=null)m[new Date(t*1000).toISOString().slice(0,10)]=v*f*h.q});return m}catch(e){return null}}));
+  const ok=ser.filter(Boolean);if(!ok.length)return;
+  const rest=S.h.filter(h=>{const i=ys.indexOf(h);return i<0||!ser[i]}).reduce((a,h)=>a+val(h),0);
+  const dates=[...new Set(ok.flatMap(m=>Object.keys(m)))].sort(),lv=ok.map(m=>m[Object.keys(m).sort()[0]]);
+  S.hist=dates.map(dt=>{ok.forEach((m,i)=>{if(m[dt]!==undefined)lv[i]=m[dt]});return{d:dt,v:lv.reduce((a,b)=>a+b,0)+rest}});
+  S.hd=today();save();
+}
+
+
 /* ---------- hooks into the app ---------- */
 const _add=addH;
-addH=function(){const n=S.h.length;_add();if(S.h.length>n&&pick){const h=S.h[S.h.length-1];h.src=pick.src;h.logo=pick.logo;pick=null;save();refresh().catch(()=>{})}};
+addH=function(){const n=S.h.length;_add();if(S.h.length>n&&pick){const h=S.h[S.h.length-1];h.src=pick.src;h.logo=pick.logo;pick=null;save();S.hd='';save();refresh().then(()=>backfill()).catch(()=>{})}};
 const item=(t,s,st,a,r)=>`<div class="r"><div class="g"><b>${esc(t)}</b><div class="mut">${esc(s)}</div>${st&&st.m?`<div class="${st.ok?'mut':'neg'}" style="font-size:12px;white-space:normal;margin-top:2px">${esc(st.m)}</div>`:''}</div><button class="ib" onclick="${a}">Sync</button><button class="ib" onclick="${r}">Remove</button></div>`;
 V.Connect=()=>`<div class="card"><h2>Live prices</h2><p class="mut">Prices and the USD/EUR rate refresh every minute while the app is open.</p><div class="f"><button class="btn" onclick="run(refresh)">Refresh prices</button><button class="btn g" onclick="syncAll()">Sync all accounts</button></div></div>
 <div class="card"><h2>Solana wallets</h2><p class="mut">Public address only. No keys or signing.</p>${wal().map(w=>item(w.label,w.addr.slice(0,6)+'…'+w.addr.slice(-4),w,`syncWallet('${w.id}')`,`delWallet('${w.id}')`)).join('')}<div class="f" style="margin-top:10px"><input id="sl" placeholder="Label (e.g. Phantom main)"><input id="sa" placeholder="Wallet address"><button class="btn full" onclick="addWallet()">Add and sync wallet</button></div></div>
 <div class="card"><h2>Exchanges</h2><p class="mut">Use read-only API keys. They are stored encrypted on this phone. Bybit connections also import card payments into Cash flow.</p>${exs().map(e=>item(e.label,EX[e.type].n,e,`syncEx('${e.id}')`,`delEx('${e.id}')`)).join('')}<div class="f" style="margin-top:10px"><select id="et" class="full"><option value="bybit">Bybit (EU)</option><option value="okx">OKX</option><option value="kraken">Kraken</option></select><input id="en" class="full" placeholder="Label (optional)"><input id="ek" class="full" placeholder="API key"><input id="es" class="full" placeholder="API secret"><input id="ep" class="full" placeholder="Passphrase (OKX only)"><input id="eh" class="full" placeholder="Custom host (optional, e.g. https://eea.okx.com)"><button class="btn full" onclick="addEx()">Connect and sync</button></div></div>`;
 render();
-const auto=()=>{refresh().then(()=>msg('Live · '+hm())).catch(()=>msg('Offline · prices may be outdated'))};
+const auto=()=>{refresh().then(()=>{msg('Live · '+hm());backfill().catch(()=>{})}).catch(()=>msg('Offline · prices may be outdated')).finally(()=>{if(!window.LIVE){window.LIVE=true;render()}})};
 auto();setInterval(auto,60000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)auto()});
 setTimeout(()=>syncAll(true),3000);
