@@ -88,8 +88,9 @@ async function refresh(){
 }
 
 /* ---------- synced holdings ---------- */
-function setSync(tag,acct,rows){
+function setSync(tag,acct,rows,detect){
   S.hd='';
+  const old=S.h.filter(h=>h.sync===tag&&h.c==='Cash');
   S.h=S.h.filter(h=>h.sync!==tag);
   const m={};
   rows.forEach(r=>{
@@ -98,9 +99,11 @@ function setSync(tag,acct,rows){
     else if(m[k]&&!r.c)m[k].q+=r.q;else m[k]={...r};
   });
   Object.values(m).filter(r=>r.c==='Cash'||r.q*r.p>0.01).forEach(r=>{
-    const cr=!r.c&&!r.n.startsWith('Token');
+    const cr=!r.c&&!r.tok&&!r.n.startsWith('Token');
     S.h.push({id:uid(),n:r.n,c:r.c||'Crypto',a:acct,q:r.q,p:r.p,cur:r.cur||'USD',sync:tag,logo:cr?logo('Crypto',r.n):'',...(r.src?{src:r.src}:cr?{src:{t:'yf',sym:r.n+'-USD'}}:{})});
   });
+  if(detect)old.forEach(o=>{const nw=S.h.find(h=>h.sync===tag&&h.c==='Cash'&&h.n===o.n),drop=o.p-(nw?nw.p:0);
+    if(drop>0.005)S.t.push({ty:'out',a:Math.round(drop*100)/100,cur:o.cur,c:'Card',n:acct+' card',d:today(),k:'',x:'dl'+Date.now()+o.n})});
   save();
 }
 function addExt(l){
@@ -128,7 +131,7 @@ async function cardTx(call){
 const EX={
   okx:{n:'OKX',host:'https://www.okx.com',async sync(c){
     const g=async p=>{const ts=new Date().toISOString(),sig=b64(await hmac(c.secret,ts+'GET'+p));
-      const r=await JX(c.host+p,{headers:{'OK-ACCESS-KEY':c.key,'OK-ACCESS-SIGN':sig,'OK-ACCESS-TIMESTAMP':ts,'OK-ACCESS-PASSPHRASE':c.pass}});
+      const r=await JX(c.host+p,{headers:{'User-Agent':'Mozilla/5.0','Content-Type':'application/json','OK-ACCESS-KEY':c.key,'OK-ACCESS-SIGN':sig,'OK-ACCESS-TIMESTAMP':ts,'OK-ACCESS-PASSPHRASE':c.pass}});
       if(r.code!=='0')throw new Error(r.msg||'OKX error '+r.code);return r.data};
     const rows=[],a=await g('/api/v5/account/balance');
     ((a[0]&&a[0].details)||[]).forEach(d=>{if(+d.eq>0)rows.push({n:d.ccy,q:+d.eq,p:+d.eqUsd/+d.eq})});
@@ -185,8 +188,12 @@ async function syncEx(id,q){
   let c=null;
   try{
     c=JSON.parse(await sec.get('ex_'+id));if(!c)throw new Error('Saved key not found. Remove the connection and add it again.');
-    c.host=c.host||EX[e.type].host;
-    const rows=await EX[e.type].sync(c);setSync('ex:'+id,e.label,rows);
+    const saved=c.host||'',hosts=saved?[saved]:e.type==='okx'?['https://eea.okx.com','https://www.okx.com','https://app.okx.com']:[EX[e.type].host],errs=[];
+    let rows=null;
+    for(const hh of hosts){try{c.host=hh;rows=await EX[e.type].sync(c);break}catch(er){errs.push(er.message)}}
+    if(!rows)throw new Error([...new Set(errs)].join(' | '));
+    if(!saved&&e.type==='okx')await sec.set('ex_'+id,JSON.stringify(c));
+    setSync('ex:'+id,e.label,rows,e.type==='bybit'&&!(rows.tx&&rows.tx.length));
     const n=rows.tx?addExt(rows.tx):0;
     const note=rows.txErr?' · Card payments: '+rows.txErr:rows.tx?' · '+n+' new card payments':'';
     mark('exs',id,{ok:1,m:'Synced '+hm()+' · '+rows.length+' balances'+note});if(!q)toast(e.label+' synced',1);
@@ -196,26 +203,48 @@ async function syncEx(id,q){
 function delEx(id){ask('Remove this connection and its holdings?',async()=>{await sec.del('ex_'+id);put('exs',exs().filter(x=>x.id!==id));S.h=S.h.filter(h=>h.sync!=='ex:'+id);save();toast('Connection removed',1)})}
 
 /* ---------- Solana wallets (public address only) ---------- */
+const EVM={eth:{n:'Ethereum',rpc:'https://ethereum-rpc.publicnode.com',nat:'ETH',bs:'https://eth.blockscout.com'},bnb:{n:'BNB Chain',rpc:'https://bsc-rpc.publicnode.com',nat:'BNB'},pol:{n:'Polygon',rpc:'https://polygon-bor-rpc.publicnode.com',nat:'POL',bs:'https://polygon.blockscout.com'},arb:{n:'Arbitrum',rpc:'https://arbitrum-one-rpc.publicnode.com',nat:'ETH',bs:'https://arbitrum.blockscout.com'},opt:{n:'Optimism',rpc:'https://optimism-rpc.publicnode.com',nat:'ETH',bs:'https://optimism.blockscout.com'},base:{n:'Base',rpc:'https://base-rpc.publicnode.com',nat:'ETH',bs:'https://base.blockscout.com'},avax:{n:'Avalanche',rpc:'https://avalanche-c-chain-rpc.publicnode.com',nat:'AVAX'}};
+const NETS={sol:{n:'Solana',re:/^[1-9A-HJ-NP-Za-km-z]{32,44}$/},btc:{n:'Bitcoin',re:/^(bc1[a-z0-9]{20,70}|[13][a-km-zA-HJ-NP-Z1-9]{25,40})$/}};
+Object.entries(EVM).forEach(([k,v])=>{NETS[k]={n:v.n,re:/^0x[a-fA-F0-9]{40}$/}});
+Object.assign(NETS,{trx:{n:'Tron',re:/^T[1-9A-HJ-NP-Za-km-z]{33}$/},xrp:{n:'XRP Ledger',re:/^r[1-9A-HJ-NP-Za-km-z]{24,34}$/},ltc:{n:'Litecoin',re:/^(ltc1[a-z0-9]{20,70}|[LM3][a-km-zA-HJ-NP-Z1-9]{25,40})$/},doge:{n:'Dogecoin',re:/^D[1-9A-HJ-NP-Za-km-z]{25,40}$/},ton:{n:'TON',re:/^(EQ|UQ)[A-Za-z0-9_-]{46}$/}});
+const CGID={POL:'polygon-ecosystem-token',TON:'the-open-network'};
+async function natPrice(s){try{return (await yfPrice(s+'-USD')).p}catch(e){if(CGID[s])return cgPrice(CGID[s]);throw e}}
+const WS={
+  async sol(a){
+    const rpc=(m,p)=>JX('https://api.mainnet-beta.solana.com',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method:m,params:p})}).then(r=>{if(r.error)throw new Error(r.error.message);return r.result});
+    const sol=(await rpc('getBalance',[a])).value/1e9;
+    const t=await rpc('getTokenAccountsByOwner',[a,{programId:'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA'},{encoding:'jsonParsed'}]);
+    const tk=t.value.map(x=>x.account.data.parsed.info).filter(i=>i.tokenAmount.uiAmount>0),rows=[{n:'SOL',q:sol,p:await natPrice('SOL')}];
+    let tp={};if(tk.length){try{tp=await CJ(CG+'/simple/token_price/solana?contract_addresses='+tk.map(i=>i.mint).join(',')+'&vs_currencies=usd')}catch(e){}}
+    tk.forEach(i=>{const p=tp[i.mint]&&tp[i.mint].usd;if(p)rows.push({n:'Token '+i.mint.slice(0,4)+'\u2026',q:i.tokenAmount.uiAmount,p,tok:1})});
+    return rows},
+  async btc(a){const j=await J('https://blockstream.info/api/address/'+a),c=j.chain_stats,m=j.mempool_stats;return [{n:'BTC',q:(c.funded_txo_sum-c.spent_txo_sum+m.funded_txo_sum-m.spent_txo_sum)/1e8,p:await natPrice('BTC')}]},
+  async trx(a){const j=await J('https://api.trongrid.io/v1/accounts/'+a),d=(j.data&&j.data[0])||{},rows=[{n:'TRX',q:(d.balance||0)/1e6,p:await natPrice('TRX')}];const u=(d.trc20||[]).map(o=>o['TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t']).find(Boolean);if(u)rows.push({n:'USDT',q:u/1e6,p:1});return rows},
+  async xrp(a){const j=await JX('https://s1.ripple.com:51234/',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({method:'account_info',params:[{account:a,ledger_index:'validated'}]})});if(!j.result||!j.result.account_data)throw new Error((j.result&&j.result.error_message)||'Account not found or not activated');return [{n:'XRP',q:+j.result.account_data.Balance/1e6,p:await natPrice('XRP')}]},
+  async ltc(a){const j=await J('https://api.blockcypher.com/v1/ltc/main/addrs/'+a+'/balance');return [{n:'LTC',q:j.final_balance/1e8,p:await natPrice('LTC')}]},
+  async doge(a){const j=await J('https://api.blockcypher.com/v1/doge/main/addrs/'+a+'/balance');return [{n:'DOGE',q:j.final_balance/1e8,p:await natPrice('DOGE')}]},
+  async ton(a){const j=await J('https://toncenter.com/api/v2/getAddressBalance?address='+a);return [{n:'TON',q:j.result/1e9,p:await natPrice('TON')}]}
+};
+Object.keys(EVM).forEach(k=>{WS[k]=async a=>{
+  const c=EVM[k],r=await JX(c.rpc,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method:'eth_getBalance',params:[a,'latest']})});
+  if(r.error)throw new Error(r.error.message);
+  const rows=[{n:c.nat,q:Number(BigInt(r.result))/1e18,p:await natPrice(c.nat)}];
+  if(c.bs){try{(await J(c.bs+'/api/v2/addresses/'+a+'/token-balances')).forEach(x=>{const tk=x.token||{},rate=+tk.exchange_rate;if(tk.type==='ERC-20'&&rate>0&&tk.symbol){const q=Number(BigInt(x.value))/Math.pow(10,+tk.decimals||18);if(q*rate>0.01)rows.push({n:tk.symbol.toUpperCase(),q,p:rate,tok:1})}})}catch(e){}}
+  return rows}});
 function addWallet(){
-  const a=$('sa').value.trim();if(a.length<32)return toast('Enter a valid wallet address');
-  const w={id:uid(),addr:a,label:$('sl').value.trim()||'Phantom'};put('wal',[...wal(),w]);['sl','sa'].forEach(k=>delete DR[k]);window.CLR=1;render();syncWallet(w.id);
+  const net=$('sn').value,a=$('sa').value.trim();
+  if(!NETS[net].re.test(a))return toast('That does not look like a valid '+NETS[net].n+' address');
+  const w={id:uid(),net,addr:a,label:$('sl').value.trim()||NETS[net].n};put('wal',[...wal(),w]);window.CLR=1;render();syncWallet(w.id);
 }
 async function syncWallet(id,q){
   const w=wal().find(x=>x.id===id);if(!w)return;pb(1);
   try{
-    const rpc=(m,p)=>(o=>JX('https://api.mainnet-beta.solana.com',{method:'POST',headers:{'Content-Type':'application/json'},data:o,body:JSON.stringify(o)}))({jsonrpc:'2.0',id:1,method:m,params:p}).then(r=>{if(r.error)throw new Error(r.error.message);return r.result});
-    const sol=(await rpc('getBalance',[w.addr])).value/1e9;
-    const t=await rpc('getTokenAccountsByOwner',[w.addr,{programId:'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA'},{encoding:'jsonParsed'}]);
-    const tk=t.value.map(x=>x.account.data.parsed.info).filter(i=>i.tokenAmount.uiAmount>0);
-    const rows=[{n:'SOL',q:sol,p:(await yfPrice('SOL-USD')).p}];
-    let tp={};if(tk.length){try{tp=await CJ(CG+'/simple/token_price/solana?contract_addresses='+tk.map(i=>i.mint).join(',')+'&vs_currencies=usd')}catch(e){}}
-    tk.forEach(i=>{const p=tp[i.mint]&&tp[i.mint].usd;if(p)rows.push({n:'Token '+i.mint.slice(0,4)+'…',q:i.tokenAmount.uiAmount,p})});
-    setSync('sol:'+w.id,w.label,rows);
-    mark('wal',id,{ok:1,m:'Synced '+hm()+' · '+rows.length+' assets'});if(!q)toast(w.label+' synced',1);
+    const rows=await WS[w.net||'sol'](w.addr);S.h=S.h.filter(h=>h.sync!=='sol:'+id);setSync('w:'+w.id,w.label,rows);
+    mark('wal',id,{ok:1,m:'Synced '+hm()+' \u00b7 '+rows.length+' assets'});if(!q)toast(w.label+' synced',1);
   }catch(err){mark('wal',id,{ok:0,m:String(err.message||err)});if(!q)toast('Sync failed. See details under the wallet.')}
   finally{pb(0)}
 }
-function delWallet(id){ask('Remove this wallet and its holdings?',()=>{put('wal',wal().filter(x=>x.id!==id));S.h=S.h.filter(h=>h.sync!=='sol:'+id);save();toast('Wallet removed',1)})}
+function delWallet(id){ask('Remove this wallet and its holdings?',()=>{put('wal',wal().filter(x=>x.id!==id));S.h=S.h.filter(h=>h.sync!=='w:'+id&&h.sync!=='sol:'+id);save();toast('Wallet removed',1)})}
 async function syncAll(q){for(const w of wal())await syncWallet(w.id,q);for(const e of exs())await syncEx(e.id,q)}
 
 /* ---------- asset detail data + history ---------- */
@@ -257,10 +286,16 @@ async function backfill(){
 const _add=addH;
 addH=function(){const n=S.h.length;_add();if(S.h.length>n&&pick){const h=S.h[S.h.length-1];h.src=pick.src;h.logo=pick.logo;pick=null;save();S.hd='';save();refresh().then(()=>backfill()).catch(()=>{})}};
 const item=(t,s,st,a,r)=>`<div class="r"><div class="g"><b>${esc(t)}</b><div class="mut">${esc(s)}</div>${st&&st.m?`<div class="${st.ok?'mut':'neg'}" style="font-size:12px;white-space:normal;margin-top:2px">${esc(st.m)}</div>`:''}</div><button class="ib" onclick="${a}">Sync</button><button class="ib" onclick="${r}">Remove</button></div>`;
-V.Connect=()=>`<div class="card"><h2>Live prices</h2><p class="mut">Prices and the USD/EUR rate refresh every minute while the app is open.</p><div class="f"><button class="btn" onclick="run(refresh)">Refresh prices</button><button class="btn g" onclick="syncAll()">Sync all accounts</button></div></div>
-<div class="card"><h2>Solana wallets</h2><p class="mut">Public address only. No keys or signing.</p>${wal().map(w=>item(w.label,w.addr.slice(0,6)+'…'+w.addr.slice(-4),w,`syncWallet('${w.id}')`,`delWallet('${w.id}')`)).join('')}<div class="f" style="margin-top:10px"><input id="sl" placeholder="Label (e.g. Phantom main)"><input id="sa" placeholder="Wallet address"><button class="btn full" onclick="addWallet()">Add and sync wallet</button></div></div>
-<div class="card"><h2>Exchanges</h2><p class="mut">Use read-only API keys. They are stored encrypted on this phone. Bybit connections also import card payments into Cash flow.</p>${exs().map(e=>item(e.label,EX[e.type].n,e,`syncEx('${e.id}')`,`delEx('${e.id}')`)).join('')}<div class="f" style="margin-top:10px"><select id="et" class="full"><option value="bybit">Bybit (EU)</option><option value="okx">OKX</option><option value="kraken">Kraken</option></select><input id="en" class="full" placeholder="Label (optional)"><input id="ek" class="full" placeholder="API key"><input id="es" class="full" placeholder="API secret"><input id="ep" class="full" placeholder="Passphrase (OKX only)"><input id="eh" class="full" placeholder="Custom host (optional, e.g. https://eea.okx.com)"><button class="btn full" onclick="addEx()">Connect and sync</button></div></div>`;
+const wsub=w=>(NETS[w.net||'sol']||NETS.sol).n+' \u00b7 '+w.addr.slice(0,6)+'\u2026'+w.addr.slice(-4);
+function exsel(){const o=$('et').value==='okx';$('ep').style.display=o?'':'none';$('eh').style.display=o?'':'none'}
+window.afterRender=()=>{if($('et'))exsel()};
+V.Connect=()=>`<div class="card"><h2>Live prices</h2><p class="mut">Prices and the USD/EUR rate refresh every minute while the app is open. Exchanges re-sync every 2 minutes.</p><div class="f"><button class="btn" onclick="run(refresh)">Refresh prices</button><button class="btn g" onclick="syncAll()">Sync all accounts</button></div></div>
+<div class="card"><h2>Wallets</h2><p class="mut">Public address only. No keys or signing. Pick the network first.</p>${wal().map(w=>item(w.label,wsub(w),w,`syncWallet('${w.id}')`,`delWallet('${w.id}')`)).join('')}<div class="f" style="margin-top:10px"><select id="sn" class="full">${Object.entries(NETS).map(([k,v])=>`<option value="${k}">${v.n}</option>`).join('')}</select><input id="sl" class="full" placeholder="Label (optional)"><input id="sa" class="full" placeholder="Wallet address"><button class="btn full" onclick="addWallet()">Add and sync wallet</button></div></div>
+<div class="card"><h2>Exchanges</h2><p class="mut">Use read-only API keys. They are stored encrypted on this phone. Bybit connections also record card spending in Cash flow.</p>${exs().map(e=>item(e.label,EX[e.type].n,e,`syncEx('${e.id}')`,`delEx('${e.id}')`)).join('')}<div class="f" style="margin-top:10px"><select id="et" class="full" onchange="exsel()"><option value="bybit">Bybit (EU)</option><option value="okx">OKX</option><option value="kraken">Kraken</option></select><input id="en" class="full" placeholder="Label (optional)"><input id="ek" class="full" placeholder="API key"><input id="es" class="full" placeholder="API secret"><input id="ep" class="full" placeholder="Passphrase" style="display:none"><select id="eh" class="full" style="display:none"><option value="">OKX region: detect automatically</option><option value="https://www.okx.com">Global</option><option value="https://eea.okx.com">EU</option><option value="https://app.okx.com">US</option></select><button class="btn full" onclick="addEx()">Connect and sync</button></div></div>`;
 render();
 const auto=()=>{refresh().then(()=>{msg('Live · '+hm());backfill().catch(()=>{})}).catch(()=>msg('Offline · prices may be outdated')).finally(()=>{if(!window.LIVE){window.LIVE=true;render()}})};
 auto();setInterval(auto,60000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)auto()});
 setTimeout(()=>syncAll(true),3000);
+const syncExAll=async q=>{for(const e of exs())await syncEx(e.id,q)};
+setInterval(()=>syncExAll(true),120000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)syncExAll(true)});

@@ -65,6 +65,7 @@ nav button.on{color:var(--tx)}
 @keyframes up{from{transform:translateY(40px);opacity:0}to{transform:none;opacity:1}}@keyframes fade{from{opacity:0}to{opacity:1}}
 #pb{position:fixed;top:env(safe-area-inset-top,0px);left:0;width:100%;height:2px;z-index:40;opacity:0;transition:opacity .2s;background:linear-gradient(90deg,transparent,var(--ac),transparent) no-repeat;background-size:40% 100%;animation:pbm 1s linear infinite}
 #pb.on{opacity:1}@keyframes pbm{from{background-position:-40% 0}to{background-position:140% 0}}
+.big small{font-size:.5em;color:var(--mut);font-weight:600}
 </style></head><body><div id="pb"></div><main><div id="app"></div></main>
 <nav id="nav"></nav><button class="fab" id="fab" onclick="tab==='Cash'?cashAdd():hs()" aria-label="Add">+</button>
 <div class="sh" id="sh" onclick="if(event.target===this)closeSheet()"><div id="shc"></div></div><div class="ts" id="ts"></div>
@@ -85,12 +86,14 @@ const today=()=>ymd(new Date());
 const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const D=()=>S.disp==='USD';
-const eur=n=>{const v=D()?n/S.fx:n;return (v<0?'-':'')+(D()?'$':'€')+Math.abs(v).toLocaleString('en',{maximumFractionDigits:0})};
+const eur=(n,d=2)=>{const v=D()?n/S.fx:n;return (v<0?'-':'')+(D()?'$':'€')+Math.abs(v).toLocaleString('en',{minimumFractionDigits:d,maximumFractionDigits:d})};
+const big=n=>{const s=eur(n),i=s.lastIndexOf('.');return i<0?s:s.slice(0,i)+'<small>'+s.slice(i)+'</small>'};
+const pn=v=>parseFloat(String(v).replace(',','.'));
 const sym=c=>c==='USD'?'$':'€';
 const toE=(a,c)=>c==='USD'?a*S.fx:a;
 const val=h=>toE(h.q*h.p,h.cur);
 const tv=x=>toE(x.a,x.cur);
-const num=n=>(+n).toLocaleString('en',{maximumFractionDigits:4});
+const num=n=>(+n).toLocaleString('en',{maximumFractionDigits:8});
 const px=h=>sym(h.cur)+(+h.p).toLocaleString('en',{minimumFractionDigits:2,maximumFractionDigits:h.p<1?6:2});
 const money=(n,c)=>sym(c)+(+n).toLocaleString('en',{minimumFractionDigits:2,maximumFractionDigits:2});
 const fmtP=(v,c)=>(c==='USD'?'$':c==='EUR'?'€':c==='GBp'||c==='GBX'?'':c+' ')+(+v).toLocaleString('en',{maximumFractionDigits:v<1?6:2});
@@ -109,7 +112,7 @@ function toast(t,ok){const e=$('ts');e.textContent=t;e.className='ts on'+(ok?' o
 function ask(t,f){cb=f;sheet(`<h3>${t}</h3><div class="f"><button class="btn g" onclick="closeSheet()">Cancel</button><button class="btn d" onclick="closeSheet();cb()">Delete</button></div>`)}
 function pb(on){$('pb').className=on?'on':''}
 function go(k){tab=k;render(true);scrollTo(0,0);const a=$('app');a.classList.remove('enter');void a.offsetWidth;a.classList.add('enter');setTimeout(()=>a.classList.remove('enter'),700)}
-function animNum(el,from,to){if(from===to)return;const t0=performance.now();(function f(t){const k=Math.min(1,(t-t0)/650),e=1-Math.pow(1-k,3);el.textContent=eur(from+(to-from)*e);if(k<1)requestAnimationFrame(f)})(t0)}
+function animNum(el,from,to){if(from===to)return;const t0=performance.now();(function f(t){const k=Math.min(1,(t-t0)/650),e=1-Math.pow(1-k,3);el.innerHTML=big(from+(to-from)*e);if(k<1)requestAnimationFrame(f)})(t0)}
 const dch=h=>h.pv>0&&h.src?{a:toE((h.p-h.pv)*h.q,h.cur),pc:(h.p/h.pv-1)*100}:null;
 const chTx=(a,pc)=>`<span class="${a>=0?'pos':'neg'}">${a>=0?'+':'\u2212'}${eur(Math.abs(a))} (${pc>=0?'+':'\u2212'}${Math.abs(pc).toFixed(2)}%)</span>`;
 const dtx=(h,fb)=>{const d=dch(h);return d?chTx(d.a,d.pc):fb};
@@ -120,7 +123,7 @@ function donut(it,cf){
   const T=it.reduce((a,x)=>a+x.v,0);let off=25;
   const seg=it.map((x,i)=>{const p=x.v/T*100,c=cf(x,i);const s=`<circle r="15.9155" cx="21" cy="21" fill="none" stroke="${c}" stroke-width="5" stroke-dasharray="${Math.max(p-.8,.1)} ${100-p+.8}" stroke-dashoffset="${off}"/>`;off-=p;return s}).join('');
   const leg=it.map((x,i)=>`<div class="row"><span><span class="dot" style="background:${cf(x,i)}"></span>${esc(x.k)}</span><span><b>${(x.v/T*100).toFixed(0)}%</b> <span class="mut">${eur(x.v)}</span></span></div>`).join('');
-  return `<div class="donut"><svg viewBox="0 0 42 42">${seg}<text x="21" y="22.5" text-anchor="middle" fill="#eceff4" font-size="4.6" font-weight="700">${eur(T)}</text></svg><div class="leg">${leg}</div></div>`;
+  return `<div class="donut"><svg viewBox="0 0 42 42">${seg}<text x="21" y="22.5" text-anchor="middle" fill="#eceff4" font-size="4.6" font-weight="700">${eur(T,0)}</text></svg><div class="leg">${leg}</div></div>`;
 }
 /* touch-scrub line chart */
 const CH={};
@@ -149,37 +152,76 @@ function heroChart(){
 const av=h=>`<div class="av" style="background:${CC[h.c]}22;color:${CC[h.c]}">${esc(h.n.slice(0,3).toUpperCase())}${h.logo?`<img src="${esc(h.logo)}" onerror="this.remove()" alt="">`:''}</div>`;
 const tile=(l,v,c)=>`<div class="tile"><span class="mut">${l}</span><b class="${c||''}">${v}</b></div>`;
 function head(){return `<header><span class="brand">Net Worth</span><div style="display:flex;gap:8px;align-items:center"><label class="fx">$1=€<input type="number" step="0.0001" value="${(+S.fx).toFixed(4)}" ${S.fxt&&Date.now()-S.fxt<2.6e8?'readonly title="Updates automatically"':''} onchange="S.fx=parseFloat(this.value)||S.fx;save()"></label><div class="seg"><button class="${D()?'':'on'}" onclick="S.disp='EUR';save()">€</button><button class="${D()?'on':''}" onclick="S.disp='USD';save()">$</button></div></div></header><div class="mut" id="st" style="margin:-8px 0 12px;font-size:11px">${window.ST||(window.refresh?'':'Manual prices (live prices need the installed app)')}</div>`}
+const keyOf=h=>h.c==='Crypto'?'C:'+h.n.toUpperCase().replace(/-USD$/,''):h.src&&h.src.sym?'S:'+h.src.sym:'M:'+h.c+':'+h.n.toUpperCase();
+function assets(){
+  const m=new Map();
+  S.h.filter(h=>h.c!=='Cash').forEach(h=>{const k=keyOf(h);if(!m.has(k))m.set(k,[]);m.get(k).push(h)});
+  return [...m].map(([k,ps])=>{const p0=ps.find(x=>x.src)||ps[0];
+    return {k,parts:ps,id:p0.id,n:p0.n.replace(/-USD$/,''),c:p0.c,logo:(ps.find(x=>x.logo)||{}).logo,src:p0.src,cur:p0.cur,p:p0.p,pv:p0.pv,fl:p0.fl,q:ps.reduce((s,x)=>s+x.q,0),v:ps.reduce((s,x)=>s+val(x),0)}});
+}
+const arow=(a,T)=>`<div class="r${fl(a)}" onclick="ad('${encodeURIComponent(a.k)}')">${av(a)}<div class="g"><b>${esc(a.n)}</b><div class="mut">${px(a)} \u00b7 ${num(a.q)}${a.parts.length>1?' \u00b7 '+a.parts.length+' platforms':''}</div></div><div class="rt"><b>${eur(a.v)}</b><div class="mut">${dtx(a,(T?(a.v/T*100).toFixed(1):0)+'%')}</div></div></div>`;
+const OV={t:'pos',g:'gain'};
+function ovCard(T){
+  const A=assets().sort((x,y)=>y.v-x.v);let body;
+  if(OV.t==='pos')body=A.slice(0,5).map(a=>arow(a,T)).join('')||'<p class="mut">No investments yet.</p>';
+  else{const mv=A.map(a=>({a,d:dch(a)})).filter(x=>x.d),g=OV.g==='gain',l=(g?mv.filter(x=>x.d.pc>0).sort((x,y)=>y.d.pc-x.d.pc):mv.filter(x=>x.d.pc<0).sort((x,y)=>x.d.pc-y.d.pc)).slice(0,5);
+    body=l.length?l.map(x=>arow(x.a,T)).join(''):`<p class="mut">${mv.length?'No '+(g?'gainers':'losers')+' today.':'Daily changes appear once live prices have loaded.'}</p>`}
+  return `<div class="card"><div class="seg" style="margin-bottom:12px"><button class="${OV.t==='pos'?'on':''}" onclick="OV.t='pos';render(true)">Top positions</button><button class="${OV.t==='mov'?'on':''}" onclick="OV.t='mov';render(true)">Top movers</button></div>${OV.t==='mov'?`<div class="chips"><button class="chip${OV.g==='gain'?' on':''}" onclick="OV.g='gain';render(true)">Gainers</button><button class="chip${OV.g==='loss'?' on':''}" onclick="OV.g='loss';render(true)">Losers</button></div>`:''}${body}</div>`;
+}
+const CPm={W:'Week',M:'Month',Q:'Quarter',Y:'Year',T:'Total'},CP={v:'M',sel:null};
+function bk(d,p){
+  const y=+d.slice(0,4),m=+d.slice(5,7);
+  if(p==='M')return d.slice(0,7);if(p==='Y')return d.slice(0,4);if(p==='Q')return y+'-Q'+(Math.floor((m-1)/3)+1);
+  const t=new Date(y,m-1,+d.slice(8,10));t.setDate(t.getDate()-(t.getDay()+6)%7);return ymd(t);
+}
+function buckets(p){
+  const n=new Date(),o=[];
+  if(p==='W'){const t=new Date(n.getFullYear(),n.getMonth(),n.getDate());t.setDate(t.getDate()-(t.getDay()+6)%7);for(let i=7;i>=0;i--){const d=new Date(t);d.setDate(d.getDate()-7*i);o.push({k:ymd(d),l:d.toLocaleDateString('en',{day:'numeric',month:'short'}),f:'Week of '+d.toLocaleDateString('en',{day:'numeric',month:'long',year:'numeric'})})}}
+  else if(p==='M')for(let i=5;i>=0;i--){const d=new Date(n.getFullYear(),n.getMonth()-i,1);o.push({k:ymd(d).slice(0,7),l:d.toLocaleString('en',{month:'short'}),f:d.toLocaleString('en',{month:'long',year:'numeric'})})}
+  else if(p==='Q'){const q=Math.floor(n.getMonth()/3);for(let i=5;i>=0;i--){const t=n.getFullYear()*4+q-i,y=Math.floor(t/4),qq=t%4+1;o.push({k:y+'-Q'+qq,l:'Q'+qq+' '+String(y).slice(2),f:'Q'+qq+' '+y})}}
+  else for(let i=4;i>=0;i--){const y=n.getFullYear()-i;o.push({k:''+y,l:''+y,f:''+y})}
+  return o;
+}
 const V={
 Overview(){
   if(!S.h.length)return `<div class="card"><h2>Welcome</h2><p>Add your first asset or cash account to see your net worth, allocation and history.</p><div class="f"><button class="btn" onclick="hs()">Add asset</button><button class="btn g" onclick="cs()">Add cash account</button></div></div>`;
-  const T=total(),cash=S.h.filter(h=>h.c==='Cash').reduce((a,h)=>a+val(h),0),top=[...S.h].sort((a,b)=>val(b)-val(a)).slice(0,5);
+  const T=total(),cash=S.h.filter(h=>h.c==='Cash').reduce((a,h)=>a+val(h),0);
   const cm=today().slice(0,7),mi=S.t.filter(x=>x.d.startsWith(cm)&&x.ty==='in').reduce((a,x)=>a+tv(x),0),mo=S.t.filter(x=>x.d.startsWith(cm)&&x.ty==='out').reduce((a,x)=>a+tv(x),0);
-  return `<div class="card"><h2>Total net worth</h2><div class="big" id="nw" data-v="${T}">${eur(T)}</div>${dayLine()}${heroChart()}</div>
+  return `<div class="card"><h2>Total net worth</h2><div class="big" id="nw" data-v="${T}">${big(T)}</div>${dayLine()}${heroChart()}</div>
   <div class="tiles">${tile('Invested',eur(T-cash))}${tile('Cash',eur(cash))}${tile('Month net',(mi-mo>=0?'+':'')+eur(mi-mo),mi-mo>=0?'pos':'neg')}</div>
   <div class="card"><h2>Allocation</h2>${donut(group(S.h,h=>h.c),x=>CC[x.k])}</div>
-  <div class="card"><h2>Top positions</h2>${top.map(h=>`<div class="r${fl(h)}" onclick="ad('${h.id}')">${av(h)}<div class="g"><b>${esc(h.n)}</b><div class="mut">${h.c==='Cash'?esc(h.a):px(h)+' \u00b7 '+(val(h)/T*100).toFixed(1)+'%'}</div></div><div class="rt"><b>${eur(val(h))}</b><div class="mut">${dtx(h,'')}</div></div></div>`).join('')}</div>
+  ${ovCard(T)}
   <div class="card"><h2>By account</h2>${group(S.h,h=>h.a).map((x,i)=>`<div style="margin-bottom:12px"><div class="sp"><span>${esc(x.k)}</span><b>${eur(x.v)}</b></div><div class="bar"><i style="width:${x.v/T*100}%;background:${COL[i%8]}"></i></div></div>`).join('')}</div>`;
 },
 Assets(){
-  const T=total(),L=S.h.filter(h=>h.c!=='Cash'&&(flt==='All'||h.c===flt)).sort((a,b)=>val(b)-val(a));
+  const T=total(),L=assets().filter(a=>flt==='All'||a.c===flt).sort((x,y)=>y.v-x.v);
   return `<div class="chips" id="chips">${['All',...CATS].map(c=>`<button class="chip${c===flt?' on':''}" onclick="flt='${c}';render(true)">${c}</button>`).join('')}</div>
-  <div class="card"><div class="sp" style="margin-bottom:6px"><h2 style="margin:0">${L.length} holdings</h2>${window.refresh?'<button class="chip" onclick="run(refresh)">Refresh</button>':''}</div>${L.length?L.map(h=>`<div class="r${fl(h)}" onclick="ad('${h.id}')">${av(h)}<div class="g"><b>${esc(h.n)}</b><div class="mut">${px(h)} \u00b7 ${num(h.q)} \u00b7 ${esc(h.a)}</div></div><div class="rt"><b>${eur(val(h))}</b><div class="mut">${dtx(h,(T?(val(h)/T*100).toFixed(1):0)+'%')}</div></div><button class="ib" onclick="event.stopPropagation();hs('${h.id}')">Edit</button><button class="ib" onclick="event.stopPropagation();delH('${h.id}')">Delete</button></div>`).join(''):'<p class="mut">Nothing here yet. Tap + to add an asset. Cash is added in the Cash tab.</p>'}</div>
+  <div class="card"><div class="sp" style="margin-bottom:6px"><h2 style="margin:0">${L.length} assets</h2>${window.refresh?'<button class="chip" onclick="run(refresh)">Refresh</button>':''}</div>${L.length?L.map(a=>arow(a,T)).join(''):'<p class="mut">Nothing here yet. Tap + to add an asset. Cash is added in the Cash tab.</p>'}</div>
   <div class="card"><h2>Backup</h2><textarea id="bk" rows="3" placeholder="Paste a backup here to restore"></textarea><div class="f" style="margin-top:10px"><button class="btn g" onclick="$('bk').value=JSON.stringify(S)">Show backup</button><button class="btn g" onclick="restore()">Restore</button></div></div>`;
 },
 Cash(){
-  const ms=[];for(let i=5;i>=0;i--){const d=new Date(new Date().getFullYear(),new Date().getMonth()-i,1);ms.push(d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0'))}
-  const sum=(m,ty)=>S.t.filter(x=>x.d.startsWith(m)&&x.ty===ty).reduce((a,x)=>a+tv(x),0),cm=ms[5],inc=sum(cm,'in'),exp=sum(cm,'out');
-  const mx=Math.max(1,...ms.flatMap(m=>[sum(m,'in'),sum(m,'out')])),hp=v=>v>0?Math.max(3,Math.round(v/mx*90)):0;
-  const cash=S.h.filter(h=>h.c==='Cash'),cats={},nm=id=>S.h.find(z=>z.id===id);
-  S.t.filter(x=>x.ty==='out'&&x.d.startsWith(cm)).forEach(x=>cats[x.c||'Other']=(cats[x.c||'Other']||0)+tv(x));
-  const cl=Object.entries(cats).sort((a,b)=>b[1]-a[1]);
-  const lbl=m=>new Date(+m.slice(0,4),+m.slice(5)-1,1).toLocaleString('en',{month:'short'});
-  return `<div class="tiles">${tile('Income',eur(inc),'pos')}${tile('Expenses',eur(exp),'neg')}${tile('Net',eur(inc-exp),inc-exp>=0?'pos':'neg')}</div>
-  <div class="card"><h2>Accounts</h2>${cash.length?cash.map(h=>{const m=S.t.filter(x=>x.k===h.id&&x.d.startsWith(cm)),i=m.filter(x=>x.ty==='in').reduce((a,x)=>a+tv(x),0),o=m.filter(x=>x.ty==='out').reduce((a,x)=>a+tv(x),0);
+  const p=CP.v,tot=p==='T',B=tot?[]:buckets(p),selK=tot?null:(CP.sel&&B.some(b=>b.k===CP.sel)?CP.sel:B[B.length-1].k),selL=tot?'All time':B.find(b=>b.k===selK).f;
+  const sumB=(k,ty)=>S.t.filter(x=>bk(x.d,p)===k&&x.ty===ty).reduce((a,x)=>a+tv(x),0);
+  const P=S.t.filter(x=>tot||bk(x.d,p)===selK),sum=ty=>P.filter(x=>x.ty===ty).reduce((a,x)=>a+tv(x),0),inc=sum('in'),exp=sum('out');
+  const cash=S.h.filter(h=>h.c==='Cash'),nm=id=>S.h.find(z=>z.id===id),cats={};
+  P.filter(x=>x.ty==='out').forEach(x=>cats[x.c||'Other']=(cats[x.c||'Other']||0)+tv(x));
+  const cl=Object.entries(cats).sort((a,b)=>b[1]-a[1]);let ch;
+  if(tot){
+    let run=0;const mo=new Map();[...S.t].sort((a,b)=>a.d.localeCompare(b.d)).forEach(x=>{run+=(x.ty==='in'?1:-1)*tv(x);mo.set(x.d.slice(0,7),run)});
+    const idle=`<b>${eur(run)}</b> <span class="mut">net since your first transaction</span>`;
+    ch=`<div id="cl_cn" style="min-height:22px;margin-bottom:6px">${idle}</div>`+chart('cn',[...mo].map(([d,v])=>({d,v})),150,q=>q?`<b>${eur(q.v)}</b> <span class="mut">${q.d}</span>`:idle);
+  }else{
+    const mx=Math.max(1,...B.flatMap(b=>[sumB(b.k,'in'),sumB(b.k,'out')])),hp=v=>v>0?Math.max(3,Math.round(v/mx*90)):0;
+    ch=`<div class="mb">${B.map(b=>{const i=sumB(b.k,'in'),o=sumB(b.k,'out');return `<div style="opacity:${b.k===selK?1:.5}" onclick="CP.sel='${b.k}';render(true)"><div class="p"><i style="height:${hp(i)}px;background:var(--pos)"></i><i style="height:${hp(o)}px;background:var(--neg)"></i></div><span class="mut">${b.l}</span></div>`}).join('')}</div><div class="mut" style="margin-top:8px">Tap a bar to see that period.</div>`;
+  }
+  return `<div class="chips">${Object.entries(CPm).map(([k,l])=>`<button class="chip${k===p?' on':''}" onclick="CP.v='${k}';CP.sel=null;render(true)">${l}</button>`).join('')}</div>
+  <div class="mut" style="margin:-4px 0 8px">${selL}</div>
+  <div class="tiles">${tile('Income',eur(inc),'pos')}${tile('Expenses',eur(exp),'neg')}${tile('Net',eur(inc-exp),inc-exp>=0?'pos':'neg')}</div>
+  <div class="card"><h2>${tot?'Cumulative balance':'Income and expenses'}</h2>${ch}</div>
+  <div class="card"><h2>Accounts</h2>${cash.length?cash.map(h=>{const m=P.filter(x=>x.k===h.id),i=m.filter(x=>x.ty==='in').reduce((a,x)=>a+tv(x),0),o=m.filter(x=>x.ty==='out').reduce((a,x)=>a+tv(x),0);
     return `<div class="r${fl(h)}" style="cursor:default">${av({n:h.a,c:'Cash'})}<div class="g"><b>${esc(h.a)}</b><div class="mut">${h.sync?esc(h.n)+' \u00b7 Synced':h.cur} \u00b7 <span class="pos">+${eur(i)}</span> <span class="neg">-${eur(o)}</span></div></div><div class="rt"><b>${money(h.p,h.cur)}</b>${(D()?'USD':'EUR')!==h.cur?`<div class="mut">${eur(val(h))}</div>`:''}</div>${h.sync?'':`<button class="ib" onclick="cs('${h.id}')">Edit</button><button class="ib" onclick="delH('${h.id}')">Delete</button>`}</div>`}).join(''):'<p class="mut">No cash accounts yet. Tap + to add your first one.</p>'}</div>
-  <div class="card"><h2>Last 6 months</h2><div class="mb">${ms.map(m=>{const i=sum(m,'in'),o=sum(m,'out');return `<div onclick="toast('${lbl(m)}: ${eur(i)} in, ${eur(o)} out',1)"><div class="p"><i style="height:${hp(i)}px;background:var(--pos)"></i><i style="height:${hp(o)}px;background:var(--neg)"></i></div><span class="mut">${lbl(m)}</span></div>`}).join('')}</div><div class="mut" style="margin-top:8px">Tap a month for exact amounts.</div></div>
-  ${cl.length?`<div class="card"><h2>Spending this month</h2>${cl.map(([c,v],i)=>`<div style="margin-bottom:10px"><div class="sp"><span>${esc(c)}</span><b>${eur(v)}</b></div><div class="bar"><i style="width:${v/exp*100}%;background:${COL[i%8]}"></i></div></div>`).join('')}</div>`:''}
-  <div class="card"><h2>Transactions</h2>${S.t.length?S.t.map((x,i)=>({...x,i})).sort((a,b)=>b.d.localeCompare(a.d)).slice(0,25).map(x=>`<div class="r" style="cursor:default"><div class="av" style="background:${x.ty==='in'?'#2fbf8f22':'#e5636f22'};color:${x.ty==='in'?'var(--pos)':'var(--neg)'}">${x.ty==='in'?'In':'Out'}</div><div class="g"><b>${esc(x.c||'Other')}</b><div class="mut">${x.d}${x.n?' \u00b7 '+esc(x.n):''}${nm(x.k)?' \u00b7 '+esc(nm(x.k).a):''}</div></div><b class="${x.ty==='in'?'pos':'neg'}">${x.ty==='in'?'+':'-'}${eur(tv(x))}</b><button class="ib" onclick="delT(${x.i})">Delete</button></div>`).join(''):'<p class="mut">No transactions yet.</p>'}</div>`;
+  ${cl.length?`<div class="card"><h2>Spending</h2>${cl.map(([c,v],i)=>`<div style="margin-bottom:10px"><div class="sp"><span>${esc(c)}</span><b>${eur(v)}</b></div><div class="bar"><i style="width:${v/exp*100}%;background:${COL[i%8]}"></i></div></div>`).join('')}</div>`:''}
+  <div class="card"><h2>Transactions</h2>${P.length?P.map(x=>({...x,i:S.t.indexOf(x)})).sort((a,b)=>b.d.localeCompare(a.d)).slice(0,25).map(x=>`<div class="r" style="cursor:default"><div class="av" style="background:${x.ty==='in'?'#2fbf8f22':'#e5636f22'};color:${x.ty==='in'?'var(--pos)':'var(--neg)'}">${x.ty==='in'?'In':'Out'}</div><div class="g"><b>${esc(x.c||'Other')}</b><div class="mut">${x.d}${x.n?' \u00b7 '+esc(x.n):''}${nm(x.k)?' \u00b7 '+esc(nm(x.k).a):''}</div></div><b class="${x.ty==='in'?'pos':'neg'}">${x.ty==='in'?'+':'-'}${eur(tv(x))}</b><button class="ib" onclick="delT(${x.i})">Delete</button></div>`).join(''):'<p class="mut">No transactions in this period.</p>'}</div>`;
 }};
 function snap(){$('app').querySelectorAll('input[id],select[id],textarea[id]').forEach(e=>{FORM[RT+e.id]=e.value})}
 function render(force){
@@ -193,17 +235,18 @@ function render(force){
   const c2=$('chips');if(c2)c2.scrollLeft=sl;scrollTo(0,sy);
   $('fab').style.display=tab==='Connect'?'none':'block';
   const nw=$('nw');if(nw){const v=+nw.dataset.v;animNum(nw,window.LNW===undefined?0:window.LNW,v);window.LNW=v}
+  if(window.afterRender)window.afterRender();
 }
 /* assets */
 function hs(id){
   const h=S.h.find(x=>x.id===id)||{};E=id||null;if(typeof pick!=='undefined')pick=null;
   sheet(`<h3>${id?'Edit holding':'Add asset'}</h3>${!id&&window.sq?'<input placeholder="Search by name or ticker (NVDA, VUAA, Solana\u2026)" oninput="sq(this.value)"><div id="sr" style="margin-bottom:10px;max-height:260px;overflow:auto"></div>':''}
   <div class="f"><input id="hn" class="full" placeholder="Name (e.g. NVDA, SOL)" value="${esc(h.n||'')}"><select id="hc">${opts(CATS,h.c)}</select><select id="ha">${opts(!h.a||ACCS.includes(h.a)?ACCS:[...ACCS,h.a],h.a)}</select>
-  <input id="hq" type="number" step="any" inputmode="decimal" placeholder="Quantity" value="${h.q??''}"><input id="hp" type="number" step="any" inputmode="decimal" placeholder="${h.src?'Live price':'Price per unit'}" value="${h.p??''}"${h.src?' readonly':''}><select id="hu" class="full">${opts(['USD','EUR'],h.cur)}</select>
+  <input id="hq" type="text" inputmode="decimal" placeholder="Quantity" value="${h.q??''}"><input id="hp" type="text" inputmode="decimal" placeholder="${h.src?'Live price':'Price per unit'}" value="${h.p??''}"${h.src?' readonly':''}><select id="hu" class="full">${opts(['USD','EUR'],h.cur)}</select>
   <button class="btn full" onclick="addH()">Save</button></div>`);
 }
 function addH(){
-  const n=$('hn').value.trim(),c=$('hc').value,p=parseFloat($('hp').value),q=parseFloat($('hq').value);
+  const n=$('hn').value.trim(),c=$('hc').value,p=pn($('hp').value),q=pn($('hq').value);
   if(!n||isNaN(q)||isNaN(p))return toast('Please fill in name, quantity and price');
   const o={n,c,a:$('ha').value,q,p,cur:$('hu').value};
   if(E)Object.assign(S.h.find(h=>h.id===E),o);else S.h.push({id:uid(),...o});
@@ -214,10 +257,10 @@ function delH(id){ask('Delete this holding?',()=>{S.h=S.h.filter(h=>h.id!==id);s
 function cashAdd(){sheet(`<h3>Cash</h3><div class="f"><button class="btn" onclick="cs()">Add account</button><button class="btn g" onclick="ts()">Add transaction</button></div>`)}
 function cs(id){
   const h=S.h.find(x=>x.id===id)||{};E2=id||null;
-  sheet(`<h3>${id?'Edit account':'Add cash account'}</h3><div class="f"><select id="cb" class="full">${opts(BANKS,h.a)}</select><select id="cc">${opts(['EUR','USD'],h.cur)}</select><input id="cm" type="number" step="any" inputmode="decimal" placeholder="Balance" value="${h.p??''}"><button class="btn full" onclick="addC()">Save</button></div>`);
+  sheet(`<h3>${id?'Edit account':'Add cash account'}</h3><div class="f"><select id="cb" class="full">${opts(BANKS,h.a)}</select><select id="cc">${opts(['EUR','USD'],h.cur)}</select><input id="cm" type="text" inputmode="decimal" placeholder="Balance" value="${h.p??''}"><button class="btn full" onclick="addC()">Save</button></div>`);
 }
 function addC(){
-  const b=$('cb').value,c=$('cc').value,p=parseFloat($('cm').value);if(isNaN(p))return toast('Enter the balance');
+  const b=$('cb').value,c=$('cc').value,p=pn($('cm').value);if(isNaN(p))return toast('Enter the balance');
   if(!E2&&S.h.some(h=>h.c==='Cash'&&h.a===b&&h.cur===c&&!h.sync))return toast('You already have a '+b+' '+c+' account');
   const o={n:b+' '+c,c:'Cash',a:b,q:1,p,cur:c};
   if(E2)Object.assign(S.h.find(h=>h.id===E2),o);else S.h.push({id:uid(),...o});
@@ -228,7 +271,7 @@ function ts(){
   if(!cash.length)return sheet(`<h3>Add an account first</h3><p class="mut">Transactions belong to a cash account, so its balance updates automatically.</p><button class="btn" style="width:100%" onclick="cs()">Add cash account</button>`);
   sheet(`<h3>Add transaction</h3><div class="seg" style="margin-bottom:12px"><button id="b_out" class="on" onclick="tsel('out')">Expense</button><button id="b_in" onclick="tsel('in')">Income</button></div>
   <div class="f"><select id="tk" class="full" onchange="tkc()">${cash.map(h=>`<option value="${h.id}">${esc(h.a)} (${h.cur})</option>`).join('')}</select>
-  <input id="ta" type="number" step="any" inputmode="decimal" placeholder="Amount"><input id="td" type="date" value="${today()}">
+  <input id="ta" type="text" inputmode="decimal" placeholder="Amount"><input id="td" type="date" value="${today()}">
   <select id="tc" class="full" onchange="tco()">${opts(TCE)}</select>
   <input id="to" class="full" placeholder="What was it? (optional)" style="display:none"><input id="tn" class="full" placeholder="Note (optional)">
   <button class="btn full" onclick="addT()">Save</button></div>`);tkc();
@@ -237,7 +280,7 @@ function tsel(t){TT=t;$('b_out').className=t==='out'?'on':'';$('b_in').className
 function tco(){$('to').style.display=TT==='in'&&$('tc').value==='Other'?'':'none'}
 function tkc(){const h=S.h.find(x=>x.id===$('tk').value);if(h)$('ta').placeholder='Amount ('+h.cur+')'}
 function addT(){
-  const a=parseFloat($('ta').value),h=S.h.find(x=>x.id===$('tk').value);
+  const a=pn($('ta').value),h=S.h.find(x=>x.id===$('tk').value);
   if(isNaN(a)||a<=0)return toast('Enter an amount');if(!h)return toast('Choose an account');
   let c=$('tc').value;const o=$('to').value.trim();if(TT==='in'&&c==='Other'&&o)c=o;
   const x={ty:TT,a,cur:h.cur,c,n:TT==='out'?$('tn').value.trim():'',d:$('td').value||today(),k:h.id};
@@ -253,15 +296,16 @@ function tvSym(h){
   const [t,x]=s.split('.'),M={AT:'ATHEX',L:'LSE',DE:'XETR',MI:'MIL',PA:'EURONEXT',AS:'EURONEXT',SW:'SIX',MC:'BME',BR:'EURONEXT',F:'FWB',VI:'VIE',ST:'OMXSTO',CO:'OMXCOP',HE:'OMXHEX',TO:'TSX'};
   return x?(M[x]?M[x]+':'+t:null):t;
 }
-function ad(id){
-  const h=S.h.find(x=>x.id===id);if(!h||h.c==='Cash')return;AD=h;const live=window.assetChart&&h.src,T=total(),d=dch(h);
-  sheet(`<div class="sp"><div style="display:flex;gap:12px;align-items:center">${av(h)}<div><b style="font-size:18px">${esc(h.n)}</b><div class="mut">${h.c} \u00b7 ${esc(h.a)}</div></div></div><button class="ib" onclick="closeSheet()">Close</button></div>
-  <div class="big" style="font-size:32px;margin:14px 0 2px">${px(h)}</div><div>${d?chTx(d.a,d.pc)+' <span class="mut">today</span>':''}</div>
+function ad(k){
+  k=decodeURIComponent(k);const a=assets().find(x=>x.k===k);if(!a)return;AD=a;const live=window.assetChart&&a.src,T=total(),d=dch(a);
+  sheet(`<div class="sp"><div style="display:flex;gap:12px;align-items:center">${av(a)}<div><b style="font-size:18px">${esc(a.n)}</b><div class="mut">${a.c}${a.parts.length>1?' \u00b7 '+a.parts.length+' platforms':' \u00b7 '+esc(a.parts[0].a)}</div></div></div><button class="ib" onclick="closeSheet()">Close</button></div>
+  <div class="big" style="font-size:32px;margin:14px 0 2px">${px(a)}</div><div>${d?chTx(d.a,d.pc)+' <span class="mut">today</span>':''}</div>
   ${live?`<div class="seg" style="margin:14px 0 10px"><button id="m_tv" class="on" onclick="adMode('tv')">TradingView</button><button id="m_sc" onclick="adMode('sc')">Simple chart</button></div><div id="adc" style="height:300px;border-radius:12px;overflow:hidden"></div><div id="adr" class="chips" style="margin:10px 0 0;display:none">${['1D','1W','1M','1Y','5Y'].map(r=>`<button class="chip${r==='1M'?' on':''}" id="r_${r}" onclick="adRange('${r}')">${r}</button>`).join('')}</div>`:'<p class="mut" style="margin:14px 0">Charts and market data are available for assets added through search, in the installed app.</p>'}
   ${live?`<div class="card" style="margin:12px 0" id="adi"><div class="sk" style="margin-bottom:12px"></div><div class="sk" style="margin-bottom:12px;width:70%"></div><div class="sk" style="width:85%"></div></div>`:''}
-  <div class="card" style="margin-top:12px"><h2>Your position</h2><div class="stats"><div><span>Quantity</span><b>${num(h.q)}</b></div><div><span>Value</span><b>${eur(val(h))}</b></div><div><span>Share of portfolio</span><b>${T?(val(h)/T*100).toFixed(1):0}%</b></div><div><span>Account</span><b>${esc(h.a)}</b></div></div></div>
-  <div class="f"><button class="btn g" onclick="hs('${h.id}')">Edit</button><button class="btn g" onclick="closeSheet()">Done</button></div>`);
-  if(live){adMode('tv');window.assetInfo(h).then(r=>{const e=$('adi');if(e)e.innerHTML=r.length?`<h2>Market data</h2><div class="stats">${r.map(x=>`<div><span>${x[0]}</span><b>${esc(x[1])}</b></div>`).join('')}</div>`:'<p class="mut">Market data unavailable.</p>'}).catch(()=>{const e=$('adi');if(e)e.innerHTML='<p class="mut">Market data unavailable.</p>'})}
+  <div class="card" style="margin-top:12px"><h2>Your position</h2><div class="stats"><div><span>Total quantity</span><b>${num(a.q)}</b></div><div><span>Total value</span><b>${eur(a.v)}</b></div><div><span>Share of portfolio</span><b>${T?(a.v/T*100).toFixed(1):0}%</b></div></div>
+  <h2 style="margin:16px 0 4px">Held on</h2>${a.parts.map(h=>`<div class="r" style="cursor:default"><div class="g"><b>${esc(h.a)}</b><div class="mut">${num(h.q)} \u00b7 ${eur(val(h))}${h.sync?' \u00b7 Synced':''}</div></div>${h.sync?'':`<button class="ib" onclick="hs('${h.id}')">Edit</button><button class="ib" onclick="delH('${h.id}')">Delete</button>`}</div>`).join('')}</div>
+  <button class="btn g" style="width:100%" onclick="closeSheet()">Done</button>`);
+  if(live){adMode('tv');window.assetInfo(a).then(r=>{const e=$('adi');if(e)e.innerHTML=r.length?`<h2>Market data</h2><div class="stats">${r.map(x=>`<div><span>${x[0]}</span><b>${esc(x[1])}</b></div>`).join('')}</div>`:'<p class="mut">Market data unavailable.</p>'}).catch(()=>{const e=$('adi');if(e)e.innerHTML='<p class="mut">Market data unavailable.</p>'})}
 }
 function adMode(m){
   $('m_tv').className=m==='tv'?'on':'';$('m_sc').className=m==='sc'?'on':'';$('adr').style.display=m==='sc'?'flex':'none';
