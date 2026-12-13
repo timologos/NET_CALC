@@ -70,45 +70,52 @@ nav button.on{color:var(--tx)}
 <nav id="nav"></nav><button class="fab" id="fab" onclick="tab==='Cash'?cashAdd():hs()" aria-label="Add">+</button>
 <div class="sh" id="sh" onclick="if(event.target===this)closeSheet()"><div id="shc"></div></div><div class="ts" id="ts"></div>
 <script>
-const CATS=['Crypto','NFTs','US stocks','Greek stocks','ETFs','Commodities'];
+const CATS=['Crypto','DeFi','US stocks','Greek stocks','ETFs','Commodities'];
 const ACCS=['Freedom24','Phantom','Jupiter','OKX','Bybit','Kraken','Coinbase','Revolut','Alpha Bank','Piraeus Bank','Other'];
 const BANKS=['Revolut','Alpha Bank','Piraeus Bank','Freedom24','Bybit','OKX','Kraken','Coinbase','Other'];
 const TCE=['Food','Transport','Bills','Shopping','Fun','Health','Other'],TCI=['Salary','Other'];
-const CC={Crypto:'#5b8def',NFTs:'#8b7cf6','US stocks':'#38a3a5','Greek stocks':'#4fb0c6',ETFs:'#6b7a99',Commodities:'#c9a24a',Cash:'#2fbf8f'};
+const CC={Crypto:'#5b8def',DeFi:'#8b7cf6','US stocks':'#38a3a5','Greek stocks':'#4fb0c6',ETFs:'#6b7a99',Commodities:'#c9a24a',Cash:'#2fbf8f'};
 const COL=['#5b8def','#38a3a5','#8b7cf6','#c9a24a','#6b7a99','#4fb0c6','#2fbf8f','#a1a9b8'];
 const ICON={Overview:'<svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>',Assets:'<svg viewBox="0 0 24 24"><path d="M3 7h18v13H3zM8 7V4h8v3"/></svg>',Cash:'<svg viewBox="0 0 24 24"><path d="M3 6h18v12H3zM3 10h18M7 15h3"/></svg>',Connect:'<svg viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1"/></svg>'};
 const KEY='networth-v1';
-let S={h:[],t:[],s:[],hist:[],fx:0.9,disp:'EUR'},tab='Overview',RT='Overview',flt='All',E=null,E2=null,cb=null,TT='out',AD=null,PEND=0,FORM={},OR={v:'3M'};
+let S={h:[],t:[],s:[],hist:[],fx:0.9,disp:'EUR',lang:'en',rt:{},cb:{}},tab='Overview',RT='Overview',flt='All',E=null,E2=null,cb=null,TT='out',AD=null,PEND=0,FORM={},OR={v:'3M'};
 try{const r=localStorage.getItem(KEY);if(r)S=Object.assign(S,JSON.parse(r))}catch(e){}
-S.h.forEach(h=>{h.id=h.id||uid();h.cur=h.cur||'EUR'});
+S.h=S.h.filter(h=>h.c!=='NFTs');S.h.forEach(h=>{h.id=h.id||uid();h.cur=h.cur||'EUR'});S.cb=S.cb||{};
 const ymd=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
 const today=()=>ymd(new Date());
 const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const D=()=>S.disp==='USD';
-const eur=(n,d=2)=>{const v=D()?n/S.fx:n;return (v<0?'-':'')+(D()?'$':'€')+Math.abs(v).toLocaleString('en',{minimumFractionDigits:d,maximumFractionDigits:d})};
-const big=n=>{const s=eur(n),i=s.lastIndexOf('.');return i<0?s:s.slice(0,i)+'<small>'+s.slice(i)+'</small>'};
+const CURS={EUR:'\u20ac',USD:'$',GBP:'\u00a3',CHF:'CHF',CAD:'C$',AUD:'A$',JPY:'\u00a5'};
+const RTD={USD:1.1,GBP:0.85,CHF:0.95,CAD:1.5,AUD:1.65,JPY:165};
+const LOC=()=>S.lang==='es'?'es-ES':'en-US';
+const rate=()=>S.disp==='EUR'?1:((S.rt&&S.rt[S.disp])||RTD[S.disp]||1);
+const dd=d=>S.disp==='JPY'?0:d;
+const nf=d=>new Intl.NumberFormat(LOC(),{style:'currency',currency:S.disp,minimumFractionDigits:d,maximumFractionDigits:d});
+const eur=(n,d=2)=>nf(dd(d)).format(n*rate());
+const big=n=>nf(dd(2)).formatToParts(n*rate()).map(p=>p.type==='decimal'||p.type==='fraction'?'<small>'+p.value+'</small>':p.value).join('');
 const pn=v=>parseFloat(String(v).replace(',','.'));
 const sym=c=>c==='USD'?'$':'€';
 const toE=(a,c)=>c==='USD'?a*S.fx:a;
 const val=h=>toE(h.q*h.p,h.cur);
 const tv=x=>toE(x.a,x.cur);
-const num=n=>(+n).toLocaleString('en',{maximumFractionDigits:8});
-const px=h=>sym(h.cur)+(+h.p).toLocaleString('en',{minimumFractionDigits:2,maximumFractionDigits:h.p<1?6:2});
-const money=(n,c)=>sym(c)+(+n).toLocaleString('en',{minimumFractionDigits:2,maximumFractionDigits:2});
-const fmtP=(v,c)=>(c==='USD'?'$':c==='EUR'?'€':c==='GBp'||c==='GBX'?'':c+' ')+(+v).toLocaleString('en',{maximumFractionDigits:v<1?6:2});
+const num=n=>(+n).toLocaleString(LOC(),{maximumFractionDigits:8});
+const px=h=>sym(h.cur)+(+h.p).toLocaleString(LOC(),{minimumFractionDigits:2,maximumFractionDigits:h.p<1?6:2});
+const money=(n,c)=>new Intl.NumberFormat(LOC(),{style:'currency',currency:c==='USD'?'USD':'EUR'}).format(n);
+const r2=v=>Math.round(v*100)/100;
+const fmtP=(v,c)=>(c==='USD'?'$':c==='EUR'?'€':c==='GBp'||c==='GBX'?'':c+' ')+(+v).toLocaleString(LOC(),{maximumFractionDigits:v<1?6:2});
 const total=()=>S.h.reduce((a,h)=>a+val(h),0);
 const opts=(a,s)=>a.map(x=>`<option${x===s?' selected':''}>${x}</option>`).join('');
 function uid(){return Math.random().toString(36).slice(2,9)}
-function save(){
+function save(keep){
+  if(!keep)S.u=Date.now();
   const d=today(),v=total(),i=S.s.findIndex(x=>x.d===d);
   if(S.h.length){if(i>=0)S.s[i].v=v;else S.s.push({d,v})}
   try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}
-  render();
+  render();if(!keep&&window.afterSave)afterSave();
 }
-function sheet(h){$('shc').innerHTML=h;$('sh').className='sh on'}
+function sheet(h){$('shc').innerHTML=h;trDom($('shc'));$('sh').className='sh on'}
 function closeSheet(){$('sh').className='sh'}
-function toast(t,ok){const e=$('ts');e.textContent=t;e.className='ts on'+(ok?' ok':'');clearTimeout(window.tt);window.tt=setTimeout(()=>e.className='ts',ok?1800:4500)}
+function toast(t,ok){const e=$('ts');e.textContent=tr(t);e.className='ts on'+(ok?' ok':'');clearTimeout(window.tt);window.tt=setTimeout(()=>e.className='ts',ok?1800:4500)}
 function ask(t,f){cb=f;sheet(`<h3>${t}</h3><div class="f"><button class="btn g" onclick="closeSheet()">Cancel</button><button class="btn d" onclick="closeSheet();cb()">Delete</button></div>`)}
 function pb(on){$('pb').className=on?'on':''}
 function go(k){tab=k;render(true);scrollTo(0,0);const a=$('app');a.classList.remove('enter');void a.offsetWidth;a.classList.add('enter');setTimeout(()=>a.classList.remove('enter'),700)}
@@ -151,7 +158,7 @@ function heroChart(){
 }
 const av=h=>`<div class="av" style="background:${CC[h.c]}22;color:${CC[h.c]}">${esc(h.n.slice(0,3).toUpperCase())}${h.logo?`<img src="${esc(h.logo)}" onerror="this.remove()" alt="">`:''}</div>`;
 const tile=(l,v,c)=>`<div class="tile"><span class="mut">${l}</span><b class="${c||''}">${v}</b></div>`;
-function head(){return `<header><span class="brand">Net Worth</span><div style="display:flex;gap:8px;align-items:center"><label class="fx">$1=€<input type="number" step="0.0001" value="${(+S.fx).toFixed(4)}" ${S.fxt&&Date.now()-S.fxt<2.6e8?'readonly title="Updates automatically"':''} onchange="S.fx=parseFloat(this.value)||S.fx;save()"></label><div class="seg"><button class="${D()?'':'on'}" onclick="S.disp='EUR';save()">€</button><button class="${D()?'on':''}" onclick="S.disp='USD';save()">$</button></div></div></header><div class="mut" id="st" style="margin:-8px 0 12px;font-size:11px">${window.ST||(window.refresh?'':'Manual prices (live prices need the installed app)')}</div>`}
+function head(){return `<header><span class="brand">Net Worth</span><button class="ib" onclick="settings()" aria-label="Settings" style="width:44px;padding:0"><svg viewBox="0 0 24 24" style="width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1L7 17M17 7l2.1-2.1"/></svg></button></header><div class="mut" id="st" style="margin:-8px 0 12px;font-size:11px">${window.ST||(window.refresh?'':'Manual prices (live prices need the installed app)')}</div>`}
 const keyOf=h=>h.c==='Crypto'?'C:'+h.n.toUpperCase().replace(/-USD$/,''):h.src&&h.src.sym?'S:'+h.src.sym:'M:'+h.c+':'+h.n.toUpperCase();
 function assets(){
   const m=new Map();
@@ -159,7 +166,8 @@ function assets(){
   return [...m].map(([k,ps])=>{const p0=ps.find(x=>x.src)||ps[0];
     return {k,parts:ps,id:p0.id,n:p0.n.replace(/-USD$/,''),c:p0.c,logo:(ps.find(x=>x.logo)||{}).logo,src:p0.src,cur:p0.cur,p:p0.p,pv:p0.pv,fl:p0.fl,q:ps.reduce((s,x)=>s+x.q,0),v:ps.reduce((s,x)=>s+val(x),0)}});
 }
-const arow=(a,T)=>`<div class="r${fl(a)}" onclick="ad('${encodeURIComponent(a.k)}')">${av(a)}<div class="g"><b>${esc(a.n)}</b><div class="mut">${px(a)} \u00b7 ${num(a.q)}${a.parts.length>1?' \u00b7 '+a.parts.length+' platforms':''}</div></div><div class="rt"><b>${eur(a.v)}</b><div class="mut">${dtx(a,(T?(a.v/T*100).toFixed(1):0)+'%')}</div></div></div>`;
+const pl=a=>{const c=(S.cb||{})[a.k];if(!c||!(c.p>0)||!a.q)return null;const cost=toE(c.p*a.q,c.cur),amt=a.v-cost;return{a:amt,pc:cost?amt/cost*100:0,cost}};
+const arow=(a,T)=>{const p=pl(a);return `<div class="r${fl(a)}" onclick="ad('${encodeURIComponent(a.k)}')">${av(a)}<div class="g"><b>${esc(a.n)}</b><div class="mut">${px(a)} \u00b7 ${num(a.q)}${a.parts.length>1?' \u00b7 '+a.parts.length+' platforms':''}</div>${p?`<div class="mut">P/L ${chTx(p.a,p.pc)}</div>`:''}</div><div class="rt"><b>${eur(a.v)}</b><div class="mut">${dtx(a,(T?(a.v/T*100).toFixed(1):0)+'%')}</div></div></div>`};
 const OV={t:'pos',g:'gain'};
 function ovCard(T){
   const A=assets().sort((x,y)=>y.v-x.v);let body;
@@ -176,8 +184,8 @@ function bk(d,p){
 }
 function buckets(p){
   const n=new Date(),o=[];
-  if(p==='W'){const t=new Date(n.getFullYear(),n.getMonth(),n.getDate());t.setDate(t.getDate()-(t.getDay()+6)%7);for(let i=7;i>=0;i--){const d=new Date(t);d.setDate(d.getDate()-7*i);o.push({k:ymd(d),l:d.toLocaleDateString('en',{day:'numeric',month:'short'}),f:'Week of '+d.toLocaleDateString('en',{day:'numeric',month:'long',year:'numeric'})})}}
-  else if(p==='M')for(let i=5;i>=0;i--){const d=new Date(n.getFullYear(),n.getMonth()-i,1);o.push({k:ymd(d).slice(0,7),l:d.toLocaleString('en',{month:'short'}),f:d.toLocaleString('en',{month:'long',year:'numeric'})})}
+  if(p==='W'){const t=new Date(n.getFullYear(),n.getMonth(),n.getDate());t.setDate(t.getDate()-(t.getDay()+6)%7);for(let i=7;i>=0;i--){const d=new Date(t);d.setDate(d.getDate()-7*i);o.push({k:ymd(d),l:d.toLocaleDateString(LOC(),{day:'numeric',month:'short'}),f:'Week of '+d.toLocaleDateString(LOC(),{day:'numeric',month:'long',year:'numeric'})})}}
+  else if(p==='M')for(let i=5;i>=0;i--){const d=new Date(n.getFullYear(),n.getMonth()-i,1);o.push({k:ymd(d).slice(0,7),l:d.toLocaleString(LOC(),{month:'short'}),f:d.toLocaleString(LOC(),{month:'long',year:'numeric'})})}
   else if(p==='Q'){const q=Math.floor(n.getMonth()/3);for(let i=5;i>=0;i--){const t=n.getFullYear()*4+q-i,y=Math.floor(t/4),qq=t%4+1;o.push({k:y+'-Q'+qq,l:'Q'+qq+' '+String(y).slice(2),f:'Q'+qq+' '+y})}}
   else for(let i=4;i>=0;i--){const y=n.getFullYear()-i;o.push({k:''+y,l:''+y,f:''+y})}
   return o;
@@ -194,10 +202,9 @@ Overview(){
   <div class="card"><h2>By account</h2>${group(S.h,h=>h.a).map((x,i)=>`<div style="margin-bottom:12px"><div class="sp"><span>${esc(x.k)}</span><b>${eur(x.v)}</b></div><div class="bar"><i style="width:${x.v/T*100}%;background:${COL[i%8]}"></i></div></div>`).join('')}</div>`;
 },
 Assets(){
-  const T=total(),L=assets().filter(a=>flt==='All'||a.c===flt).sort((x,y)=>y.v-x.v);
+  const T=total(),A=assets(),L=A.filter(a=>flt==='All'||a.c===flt).sort((x,y)=>y.v-x.v),w=A.map(a=>pl(a)).filter(Boolean),tc=w.reduce((s,x)=>s+x.cost,0),tp=w.reduce((s,x)=>s+x.a,0);
   return `<div class="chips" id="chips">${['All',...CATS].map(c=>`<button class="chip${c===flt?' on':''}" onclick="flt='${c}';render(true)">${c}</button>`).join('')}</div>
-  <div class="card"><div class="sp" style="margin-bottom:6px"><h2 style="margin:0">${L.length} assets</h2>${window.refresh?'<button class="chip" onclick="run(refresh)">Refresh</button>':''}</div>${L.length?L.map(a=>arow(a,T)).join(''):'<p class="mut">Nothing here yet. Tap + to add an asset. Cash is added in the Cash tab.</p>'}</div>
-  <div class="card"><h2>Backup</h2><textarea id="bk" rows="3" placeholder="Paste a backup here to restore"></textarea><div class="f" style="margin-top:10px"><button class="btn g" onclick="$('bk').value=JSON.stringify(S)">Show backup</button><button class="btn g" onclick="restore()">Restore</button></div></div>`;
+  <div class="card"><div class="sp" style="margin-bottom:6px"><h2 style="margin:0">${L.length} assets</h2><span style="display:flex;gap:6px">${window.fullRefresh?'<button class="chip" onclick="fullRefresh(true)">Refresh</button>':''}<button class="chip" onclick="xa()">Transfer</button></span></div>${w.length?`<div class="mut" style="margin-bottom:6px">Unrealised P/L ${chTx(tp,tc?tp/tc*100:0)}</div>`:''}${L.length?L.map(a=>arow(a,T)).join(''):'<p class="mut">Nothing here yet. Tap + to add an asset. Cash is added in the Cash tab.</p>'}</div>`;
 },
 Cash(){
   const p=CP.v,tot=p==='T',B=tot?[]:buckets(p),selK=tot?null:(CP.sel&&B.some(b=>b.k===CP.sel)?CP.sel:B[B.length-1].k),selL=tot?'All time':B.find(b=>b.k===selK).f;
@@ -219,10 +226,51 @@ Cash(){
   <div class="tiles">${tile('Income',eur(inc),'pos')}${tile('Expenses',eur(exp),'neg')}${tile('Net',eur(inc-exp),inc-exp>=0?'pos':'neg')}</div>
   <div class="card"><h2>${tot?'Cumulative balance':'Income and expenses'}</h2>${ch}</div>
   <div class="card"><h2>Accounts</h2>${cash.length?cash.map(h=>{const m=P.filter(x=>x.k===h.id),i=m.filter(x=>x.ty==='in').reduce((a,x)=>a+tv(x),0),o=m.filter(x=>x.ty==='out').reduce((a,x)=>a+tv(x),0);
-    return `<div class="r${fl(h)}" style="cursor:default">${av({n:h.a,c:'Cash'})}<div class="g"><b>${esc(h.a)}</b><div class="mut">${h.sync?esc(h.n)+' \u00b7 Synced':h.cur} \u00b7 <span class="pos">+${eur(i)}</span> <span class="neg">-${eur(o)}</span></div></div><div class="rt"><b>${money(h.p,h.cur)}</b>${(D()?'USD':'EUR')!==h.cur?`<div class="mut">${eur(val(h))}</div>`:''}</div>${h.sync?'':`<button class="ib" onclick="cs('${h.id}')">Edit</button><button class="ib" onclick="delH('${h.id}')">Delete</button>`}</div>`}).join(''):'<p class="mut">No cash accounts yet. Tap + to add your first one.</p>'}</div>
+    return `<div class="r${fl(h)}" style="cursor:default">${av({n:h.a,c:'Cash'})}<div class="g"><b>${esc(h.a)}</b><div class="mut">${h.sync?esc(h.n)+' \u00b7 Synced':h.cur} \u00b7 <span class="pos">+${eur(i)}</span> <span class="neg">-${eur(o)}</span></div></div><div class="rt"><b>${money(h.p,h.cur)}</b>${S.disp!==h.cur?`<div class="mut">${eur(val(h))}</div>`:''}</div>${h.sync?'':`<button class="ib" onclick="cs('${h.id}')">Edit</button><button class="ib" onclick="delH('${h.id}')">Delete</button>`}</div>`}).join(''):'<p class="mut">No cash accounts yet. Tap + to add your first one.</p>'}</div>
   ${cl.length?`<div class="card"><h2>Spending</h2>${cl.map(([c,v],i)=>`<div style="margin-bottom:10px"><div class="sp"><span>${esc(c)}</span><b>${eur(v)}</b></div><div class="bar"><i style="width:${v/exp*100}%;background:${COL[i%8]}"></i></div></div>`).join('')}</div>`:''}
-  <div class="card"><h2>Transactions</h2>${P.length?P.map(x=>({...x,i:S.t.indexOf(x)})).sort((a,b)=>b.d.localeCompare(a.d)).slice(0,25).map(x=>`<div class="r" style="cursor:default"><div class="av" style="background:${x.ty==='in'?'#2fbf8f22':'#e5636f22'};color:${x.ty==='in'?'var(--pos)':'var(--neg)'}">${x.ty==='in'?'In':'Out'}</div><div class="g"><b>${esc(x.c||'Other')}</b><div class="mut">${x.d}${x.n?' \u00b7 '+esc(x.n):''}${nm(x.k)?' \u00b7 '+esc(nm(x.k).a):''}</div></div><b class="${x.ty==='in'?'pos':'neg'}">${x.ty==='in'?'+':'-'}${eur(tv(x))}</b><button class="ib" onclick="delT(${x.i})">Delete</button></div>`).join(''):'<p class="mut">No transactions in this period.</p>'}</div>`;
+  <div class="card"><h2>Transactions</h2>${P.length?P.map(x=>({...x,i:S.t.indexOf(x)})).sort((a,b)=>b.d.localeCompare(a.d)).slice(0,25).map(x=>txRow(x,nm)).join(''):'<p class="mut">No transactions in this period.</p>'}</div>`;
 }};
+const txRow=(x,nm)=>{
+  if(x.ty==='tr'){const f=nm(x.k),t=nm(x.to);return `<div class="r" style="cursor:default"><div class="av" style="background:#6b7a9922;color:var(--mut)">Tr</div><div class="g"><b>Transfer</b><div class="mut">${x.d} \u00b7 ${esc(f?f.a:'?')} \u2192 ${esc(t?t.a:'?')}${x.n?' \u00b7 '+esc(x.n):''}</div></div><b>${money(x.a,x.cur)}</b><button class="ib" onclick="delT(${x.i})">Delete</button></div>`}
+  if(x.ty==='xf')return `<div class="r" style="cursor:default"><div class="av" style="background:#6b7a9922;color:var(--mut)">Tr</div><div class="g"><b>Transfer</b><div class="mut">${x.d} \u00b7 ${esc(x.from)} \u2192 ${esc(x.to)}</div></div><b>${num(x.a)} ${esc(x.n)}</b><button class="ib" onclick="delT(${x.i})">Delete</button></div>`;
+  return `<div class="r" style="cursor:default"><div class="av" style="background:${x.ty==='in'?'#2fbf8f22':'#e5636f22'};color:${x.ty==='in'?'var(--pos)':'var(--neg)'}">${x.ty==='in'?'In':'Out'}</div><div class="g"><b>${esc(x.c||'Other')}</b><div class="mut">${x.d}${x.n?' \u00b7 '+esc(x.n):''}${nm(x.k)?' \u00b7 '+esc(nm(x.k).a):''}</div></div><b class="${x.ty==='in'?'pos':'neg'}">${x.ty==='in'?'+':'-'}${eur(tv(x))}</b><button class="ib" onclick="ts(${x.i})">Edit</button><button class="ib" onclick="delT(${x.i})">Delete</button></div>`};
+
+const ES={'Overview':'Resumen','Assets':'Activos','Cash':'Efectivo','Connect':'Conectar','Settings':'Ajustes','Close':'Cerrar','Done':'Hecho','Cancel':'Cancelar','Delete':'Eliminar','Edit':'Editar','Save':'Guardar','Remove':'Quitar','Sync':'Sincronizar','Refresh':'Actualizar','Transfer':'Transferir',
+'Total net worth':'Patrimonio total','Invested':'Invertido','Month net':'Neto del mes','Allocation':'Distribuci\u00f3n','By account':'Por cuenta','Top positions':'Principales posiciones','Top movers':'Mayores cambios','Gainers':'Ganadores','Losers':'Perdedores',
+'Welcome':'Bienvenido','Add asset':'A\u00f1adir activo','Add cash account':'A\u00f1adir cuenta de efectivo','Add account':'A\u00f1adir cuenta','Add transaction':'A\u00f1adir transacci\u00f3n','Transfer money':'Transferir dinero','Transfer asset':'Transferir activo','Save transfer':'Guardar transferencia',
+'Add your first asset or cash account to see your net worth, allocation and history.':'A\u00f1ade tu primer activo o cuenta de efectivo para ver tu patrimonio, distribuci\u00f3n e historial.',
+'Preferences':'Preferencias','Currency':'Moneda','Language':'Idioma','Data':'Datos','Account':'Cuenta','Backup':'Copia de seguridad','About':'Acerca de','Refresh now':'Actualizar ahora','Show backup':'Mostrar copia','Restore':'Restaurar',
+'Prices, exchange rates and connected accounts refresh when you open the app, when you pull down, and every 15 minutes.':'Los precios, tipos de cambio y cuentas conectadas se actualizan al abrir la app, al deslizar hacia abajo y cada 15 minutos.',
+'Paste a backup here to restore':'Pega aqu\u00ed una copia para restaurar','Delete all data on this phone':'Eliminar todos los datos de este tel\u00e9fono','Delete all data on this phone?':'\u00bfEliminar todos los datos de este tel\u00e9fono?',
+'Net Worth 1.0. Prices come from Yahoo Finance, CoinGecko and public blockchain data. For information only, not financial advice.':'Net Worth 1.0. Los precios provienen de Yahoo Finance, CoinGecko y datos p\u00fablicos de blockchain. Solo informativo, no es asesoramiento financiero.',
+'All':'Todos','Crypto':'Cripto','US stocks':'Acciones EE. UU.','Greek stocks':'Acciones griegas','ETFs':'ETF','Commodities':'Materias primas',
+'Nothing here yet. Tap + to add an asset. Cash is added in the Cash tab.':'Nada por aqu\u00ed todav\u00eda. Toca + para a\u00f1adir un activo. El efectivo se a\u00f1ade en la pesta\u00f1a Efectivo.',
+'Unrealised P/L':'G/P no realizada','P/L':'G/P','Today':'Hoy','Total quantity':'Cantidad total','Total value':'Valor total','Share of portfolio':'Peso en la cartera','Cost':'Coste','Your position':'Tu posici\u00f3n','Held on':'En poder de','Market data':'Datos de mercado','Save buy price':'Guardar precio de compra',
+'Add asset ':'A\u00f1adir activo','Edit holding':'Editar posici\u00f3n','Name (e.g. NVDA, SOL)':'Nombre (p. ej. NVDA, SOL)','Quantity':'Cantidad','Price per unit':'Precio por unidad','Live price':'Precio en vivo','Buy price per unit (optional)':'Precio de compra por unidad (opcional)','Search by name or ticker (NVDA, VUAA, Solana\u2026)':'Buscar por nombre o ticker (NVDA, VUAA, Solana\u2026)',
+'Income':'Ingresos','Expenses':'Gastos','Net':'Neto','Expense':'Gasto','Accounts':'Cuentas','Spending':'Gastos por categor\u00eda','Transactions':'Transacciones','Income and expenses':'Ingresos y gastos','Cumulative balance':'Saldo acumulado',
+'Week':'Semana','Month':'Mes','Quarter':'Trimestre','Year':'A\u00f1o','Total':'Total','Tap a bar to see that period.':'Toca una barra para ver ese periodo.','All time':'Todo el tiempo',
+'No cash accounts yet. Tap + to add your first one.':'A\u00fan no hay cuentas de efectivo. Toca + para a\u00f1adir la primera.','No transactions in this period.':'No hay transacciones en este periodo.',
+'Food':'Comida','Transport':'Transporte','Bills':'Facturas','Shopping':'Compras','Fun':'Ocio','Health':'Salud','Other':'Otros','Salary':'Salario','Card':'Tarjeta',
+'Add cash account ':'A\u00f1adir cuenta de efectivo','Edit account':'Editar cuenta','Balance':'Saldo','Amount':'Importe','Note (optional)':'Nota (opcional)','What was it? (optional)':'\u00bfQu\u00e9 fue? (opcional)','No linked account':'Sin cuenta vinculada','Edit transaction':'Editar transacci\u00f3n',
+'From':'Desde','To':'Hasta','Amount received':'Importe recibido','Platform':'Plataforma','Quantity ':'Cantidad',
+'Add an account first':'A\u00f1ade primero una cuenta','Transactions belong to a cash account, so its balance updates automatically.':'Las transacciones pertenecen a una cuenta de efectivo, as\u00ed su saldo se actualiza solo.',
+'Enter an amount':'Introduce un importe','Choose an account':'Elige una cuenta','Choose two different accounts':'Elige dos cuentas distintas','Choose two different platforms':'Elige dos plataformas distintas','Enter a quantity':'Introduce una cantidad','Enter the balance':'Introduce el saldo','Enter the amount received':'Introduce el importe recibido',
+'Please fill in name, quantity and price':'Rellena nombre, cantidad y precio','Asset added':'Activo a\u00f1adido','Changes saved':'Cambios guardados','Deleted':'Eliminado','Transaction added':'Transacci\u00f3n a\u00f1adida','Transaction updated':'Transacci\u00f3n actualizada','Transaction deleted':'Transacci\u00f3n eliminada','Transfer saved':'Transferencia guardada','Account added':'Cuenta a\u00f1adida','Account updated':'Cuenta actualizada','Saved':'Guardado','Backup restored':'Copia restaurada','Prices updated':'Precios actualizados','Updated':'Actualizado',
+'Delete this holding?':'\u00bfEliminar esta posici\u00f3n?','Delete this transaction?':'\u00bfEliminar esta transacci\u00f3n?',
+'Live prices':'Precios en vivo','Refresh prices':'Actualizar precios','Sync all accounts':'Sincronizar todas las cuentas','Wallets':'Carteras','Exchanges':'Exchanges','Add and sync wallet':'A\u00f1adir y sincronizar cartera','Connect and sync':'Conectar y sincronizar','Label (optional)':'Etiqueta (opcional)','Wallet address':'Direcci\u00f3n de la cartera','API key':'Clave API','API secret':'Secreto API','Passphrase':'Frase de acceso',
+'Public address only. No keys or signing. Pick the network first.':'Solo direcci\u00f3n p\u00fablica. Sin claves ni firmas. Elige primero la red.','Use read-only API keys. They are stored encrypted on this phone. Bybit connections also record card spending in Cash flow.':'Usa claves API de solo lectura. Se guardan cifradas en este tel\u00e9fono. Las conexiones de Bybit tambi\u00e9n registran el gasto con tarjeta.',
+'OKX region: detect automatically':'Regi\u00f3n de OKX: detectar autom\u00e1ticamente','Global':'Global','EU':'UE','US':'EE. UU.','Manual prices (live prices need the installed app)':'Precios manuales (los precios en vivo requieren la app instalada)',
+'Sign in':'Iniciar sesi\u00f3n','Create account':'Crear cuenta','Email':'Correo electr\u00f3nico','Password':'Contrase\u00f1a','Forgot password?':'\u00bfOlvidaste tu contrase\u00f1a?','Sign out':'Cerrar sesi\u00f3n','Delete account':'Eliminar cuenta','Change password':'Cambiar contrase\u00f1a','Current password':'Contrase\u00f1a actual','New password':'Nueva contrase\u00f1a','Resend email':'Reenviar correo','I have verified':'Ya verifiqu\u00e9','Sync now':'Sincronizar ahora',
+'Local mode':'Modo local','Account and cloud sync':'Cuenta y sincronizaci\u00f3n en la nube'};
+const ESR=[[/\b(\d+) platforms\b/g,'$1 plataformas'],[/\bSynced\b/g,'Sincronizado'],[/\btoday\b/g,'hoy'],[/\b(\d+) assets\b/g,'$1 activos'],[/\bnet since your first transaction\b/g,'neto desde tu primera transacci\u00f3n'],[/\bWeek of\b/g,'Semana del']];
+function tr(s){if(S.lang!=='es'||typeof s!=='string')return s;const k=s.trim();if(!k)return s;if(ES[k]!==undefined)return s.replace(k,ES[k]);let o=s;for(const [r,x] of ESR)o=o.replace(r,x);return o}
+function trDom(root){
+  if(!root||S.lang!=='es')return;
+  root.querySelectorAll('option').forEach(o=>{if(!o.hasAttribute('value'))o.setAttribute('value',o.textContent)});
+  const w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT),L=[];let n;while(n=w.nextNode())L.push(n);
+  L.forEach(n=>{const t=tr(n.nodeValue);if(t!==n.nodeValue)n.nodeValue=t});
+  root.querySelectorAll('[placeholder]').forEach(e=>{e.placeholder=tr(e.placeholder)});
+}
 function snap(){$('app').querySelectorAll('input[id],select[id],textarea[id]').forEach(e=>{FORM[RT+e.id]=e.value})}
 function render(force){
   const ae=document.activeElement,app=$('app');
@@ -230,7 +278,7 @@ function render(force){
   PEND=0;const sy=scrollY,cs0=$('chips'),sl=cs0?cs0.scrollLeft:0;
   if(window.CLR){FORM={};window.CLR=0}else snap();
   $('nav').innerHTML=Object.keys(V).map(k=>`<button class="${k===tab?'on':''}" onclick="go('${k}')">${ICON[k]||''}${k}</button>`).join('');
-  app.innerHTML=head()+V[tab]();RT=tab;
+  app.innerHTML=head()+V[tab]();RT=tab;trDom(app);trDom($('nav'));
   app.querySelectorAll('input[id],select[id],textarea[id]').forEach(e=>{const v=FORM[tab+e.id];if(v!==undefined)e.value=v});
   const c2=$('chips');if(c2)c2.scrollLeft=sl;scrollTo(0,sy);
   $('fab').style.display=tab==='Connect'?'none':'block';
@@ -239,22 +287,25 @@ function render(force){
 }
 /* assets */
 function hs(id){
-  const h=S.h.find(x=>x.id===id)||{};E=id||null;if(typeof pick!=='undefined')pick=null;
+  const h=S.h.find(x=>x.id===id)||{};E=id||null;if(typeof pick!=='undefined')pick=null;const cbv=id&&(S.cb||{})[keyOf(h)];
   sheet(`<h3>${id?'Edit holding':'Add asset'}</h3>${!id&&window.sq?'<input placeholder="Search by name or ticker (NVDA, VUAA, Solana\u2026)" oninput="sq(this.value)"><div id="sr" style="margin-bottom:10px;max-height:260px;overflow:auto"></div>':''}
   <div class="f"><input id="hn" class="full" placeholder="Name (e.g. NVDA, SOL)" value="${esc(h.n||'')}"><select id="hc">${opts(CATS,h.c)}</select><select id="ha">${opts(!h.a||ACCS.includes(h.a)?ACCS:[...ACCS,h.a],h.a)}</select>
   <input id="hq" type="text" inputmode="decimal" placeholder="Quantity" value="${h.q??''}"><input id="hp" type="text" inputmode="decimal" placeholder="${h.src?'Live price':'Price per unit'}" value="${h.p??''}"${h.src?' readonly':''}><select id="hu" class="full">${opts(['USD','EUR'],h.cur)}</select>
+  <input id="hb" class="full" type="text" inputmode="decimal" placeholder="Buy price per unit (optional)" value="${cbv?cbv.p:''}">
   <button class="btn full" onclick="addH()">Save</button></div>`);
 }
 function addH(){
   const n=$('hn').value.trim(),c=$('hc').value,p=pn($('hp').value),q=pn($('hq').value);
   if(!n||isNaN(q)||isNaN(p))return toast('Please fill in name, quantity and price');
-  const o={n,c,a:$('ha').value,q,p,cur:$('hu').value};
+  const o={n,c,a:$('ha').value,q,p,cur:$('hu').value},bp=pn($('hb').value);
+  const src0=E?(S.h.find(h=>h.id===E)||{}).src:(typeof pick!=='undefined'&&pick?pick.src:undefined);
+  if(bp>0){S.cb=S.cb||{};S.cb[keyOf({c,n,src:src0})]={p:bp,cur:$('hu').value}}
   if(E)Object.assign(S.h.find(h=>h.id===E),o);else S.h.push({id:uid(),...o});
   const was=E;E=null;closeSheet();save();toast(was?'Changes saved':'Asset added',1);
 }
 function delH(id){ask('Delete this holding?',()=>{S.h=S.h.filter(h=>h.id!==id);save();toast('Deleted',1)})}
 /* cash */
-function cashAdd(){sheet(`<h3>Cash</h3><div class="f"><button class="btn" onclick="cs()">Add account</button><button class="btn g" onclick="ts()">Add transaction</button></div>`)}
+function cashAdd(){sheet(`<h3>Cash</h3><div class="f"><button class="btn" onclick="cs()">Add account</button><button class="btn g" onclick="ts()">Add transaction</button><button class="btn g full" onclick="xc()">Transfer money</button></div>`)}
 function cs(id){
   const h=S.h.find(x=>x.id===id)||{};E2=id||null;
   sheet(`<h3>${id?'Edit account':'Add cash account'}</h3><div class="f"><select id="cb" class="full">${opts(BANKS,h.a)}</select><select id="cc">${opts(['EUR','USD'],h.cur)}</select><input id="cm" type="text" inputmode="decimal" placeholder="Balance" value="${h.p??''}"><button class="btn full" onclick="addC()">Save</button></div>`);
@@ -266,27 +317,78 @@ function addC(){
   if(E2)Object.assign(S.h.find(h=>h.id===E2),o);else S.h.push({id:uid(),...o});
   const was=E2;E2=null;closeSheet();save();toast(was?'Account updated':'Account added',1);
 }
-function ts(){
-  const cash=S.h.filter(h=>h.c==='Cash'&&!h.sync);TT='out';
-  if(!cash.length)return sheet(`<h3>Add an account first</h3><p class="mut">Transactions belong to a cash account, so its balance updates automatically.</p><button class="btn" style="width:100%" onclick="cs()">Add cash account</button>`);
-  sheet(`<h3>Add transaction</h3><div class="seg" style="margin-bottom:12px"><button id="b_out" class="on" onclick="tsel('out')">Expense</button><button id="b_in" onclick="tsel('in')">Income</button></div>
-  <div class="f"><select id="tk" class="full" onchange="tkc()">${cash.map(h=>`<option value="${h.id}">${esc(h.a)} (${h.cur})</option>`).join('')}</select>
-  <input id="ta" type="text" inputmode="decimal" placeholder="Amount"><input id="td" type="date" value="${today()}">
-  <select id="tc" class="full" onchange="tco()">${opts(TCE)}</select>
-  <input id="to" class="full" placeholder="What was it? (optional)" style="display:none"><input id="tn" class="full" placeholder="Note (optional)">
-  <button class="btn full" onclick="addT()">Save</button></div>`);tkc();
+let ET=null;
+function ts(i){
+  ET=typeof i==='number'?i:null;const x=ET!==null?S.t[ET]:null;TT=x?x.ty:'out';
+  const cash=S.h.filter(h=>h.c==='Cash'&&(!h.sync||(x&&x.k===h.id)));
+  if(!cash.length&&!x)return sheet(`<h3>Add an account first</h3><p class="mut">Transactions belong to a cash account, so its balance updates automatically.</p><button class="btn" style="width:100%" onclick="cs()">Add cash account</button>`);
+  const list=TT==='out'?TCE:TCI,cat=x?(TT==='in'&&!TCI.includes(x.c)?'Other':x.c):'';
+  sheet(`<h3>${x?'Edit transaction':'Add transaction'}</h3><div class="seg" style="margin-bottom:12px"><button id="b_out" class="${TT==='out'?'on':''}" onclick="tsel('out')">Expense</button><button id="b_in" class="${TT==='in'?'on':''}" onclick="tsel('in')">Income</button></div>
+  <div class="f"><select id="tk" class="full" onchange="tkc()">${x&&!x.k?'<option value="">No linked account</option>':''}${cash.map(h=>`<option value="${h.id}"${x&&x.k===h.id?' selected':''}>${esc(h.a)} (${h.cur})</option>`).join('')}</select>
+  <input id="ta" type="text" inputmode="decimal" placeholder="Amount" value="${x?x.a:''}"><input id="td" type="date" value="${x?x.d:today()}">
+  <select id="tc" class="full" onchange="tco()">${opts(list.includes(cat)||!cat?list:[...list,cat],cat||undefined)}</select>
+  <input id="to" class="full" placeholder="What was it? (optional)" value="${x&&TT==='in'&&!TCI.includes(x.c)?esc(x.c):''}" style="display:none"><input id="tn" class="full" placeholder="Note (optional)" value="${x&&x.n?esc(x.n):''}"${TT==='in'?' style="display:none"':''}>
+  <button class="btn full" onclick="addT()">Save</button></div>`);tkc();tco();
 }
 function tsel(t){TT=t;$('b_out').className=t==='out'?'on':'';$('b_in').className=t==='in'?'on':'';$('tc').innerHTML=opts(t==='out'?TCE:TCI);$('tn').style.display=t==='out'?'':'none';tco()}
 function tco(){$('to').style.display=TT==='in'&&$('tc').value==='Other'?'':'none'}
 function tkc(){const h=S.h.find(x=>x.id===$('tk').value);if(h)$('ta').placeholder='Amount ('+h.cur+')'}
 function addT(){
-  const a=pn($('ta').value),h=S.h.find(x=>x.id===$('tk').value);
-  if(isNaN(a)||a<=0)return toast('Enter an amount');if(!h)return toast('Choose an account');
+  const a=pn($('ta').value),kid=$('tk').value,h=S.h.find(x=>x.id===kid),old=ET!==null?S.t[ET]:null;
+  if(isNaN(a)||a<=0)return toast('Enter an amount');if(!h&&!(old&&!old.k))return toast('Choose an account');
   let c=$('tc').value;const o=$('to').value.trim();if(TT==='in'&&c==='Other'&&o)c=o;
-  const x={ty:TT,a,cur:h.cur,c,n:TT==='out'?$('tn').value.trim():'',d:$('td').value||today(),k:h.id};
-  x.hd=TT==='in'?a:-a;h.p=Math.round((h.p+x.hd)*100)/100;S.t.push(x);closeSheet();save();toast('Transaction added',1);
+  if(old){const oh=S.h.find(z=>z.id===old.k);if(oh&&old.hd)oh.p=r2(oh.p-old.hd)}
+  const x={ty:TT,a,cur:h?h.cur:old.cur,c,n:TT==='out'?$('tn').value.trim():'',d:$('td').value||today(),k:h?h.id:''};
+  if(old&&old.x)x.x=old.x;
+  if(h){x.hd=TT==='in'?a:-a;h.p=r2(h.p+x.hd)}
+  if(old)S.t[ET]=x;else S.t.push(x);
+  const was=!!old;ET=null;closeSheet();save();toast(was?'Transaction updated':'Transaction added',1);
 }
-function delT(i){ask('Delete this transaction?',()=>{const x=S.t[i],h=x&&S.h.find(h=>h.id===x.k);if(h&&x.hd)h.p=Math.round((h.p-x.hd)*100)/100;if(x&&x.x)S.dx=(S.dx||[]).concat(x.x);S.t.splice(i,1);save();toast('Transaction deleted',1)})}
+function delT(i){ask('Delete this transaction?',()=>{
+  const x=S.t[i];if(!x)return;
+  if(x.ty==='tr'){const f=S.h.find(h=>h.id===x.k),t=S.h.find(h=>h.id===x.to);if(f)f.p=r2(f.p+x.a);if(t)t.p=r2(t.p-x.ra)}
+  else if(x.ty==='xf')moveAsset(x.ak,x.to,x.from,x.a);
+  else{const h=S.h.find(h=>h.id===x.k);if(h&&x.hd)h.p=r2(h.p-x.hd)}
+  if(x.x)S.dx=(S.dx||[]).concat(x.x);S.t.splice(i,1);save();toast('Transaction deleted',1)})}
+function xc(){
+  const all=S.h.filter(h=>h.c==='Cash'),src=all.filter(h=>!h.sync);
+  if(!src.length||all.length<2)return sheet(`<h3>Transfer money</h3><p class="mut">You need at least two cash accounts, and the sending one must be a manual account.</p><button class="btn" style="width:100%" onclick="cs()">Add cash account</button>`);
+  const o=a=>a.map(h=>`<option value="${h.id}">${esc(h.a)} (${h.cur})</option>`).join('');
+  sheet(`<h3>Transfer money</h3><div class="f"><div><span class="mut">From</span><select id="xf1" onchange="xcc()">${o(src)}</select></div><div><span class="mut">To</span><select id="xt1" onchange="xcc()">${o(all)}</select></div><input id="xa1" class="full" type="text" inputmode="decimal" placeholder="Amount"><input id="xr1" class="full" type="text" inputmode="decimal" placeholder="Amount received" style="display:none"><input id="xd1" type="date" value="${today()}"><input id="xn1" placeholder="Note (optional)"><button class="btn full" onclick="addX()">Save transfer</button></div>`);
+  $('xt1').selectedIndex=Math.min(1,all.length-1);xcc();
+}
+function xcc(){const f=S.h.find(h=>h.id===$('xf1').value),t=S.h.find(h=>h.id===$('xt1').value);if(!f||!t)return;$('xr1').style.display=f.cur!==t.cur?'':'none';$('xa1').placeholder='Amount ('+f.cur+')';$('xr1').placeholder='Amount received ('+t.cur+')'}
+function addX(){
+  const f=S.h.find(h=>h.id===$('xf1').value),t=S.h.find(h=>h.id===$('xt1').value),a=pn($('xa1').value);
+  if(!f||!t||f.id===t.id)return toast('Choose two different accounts');if(!(a>0))return toast('Enter an amount');
+  let ra=a;if(f.cur!==t.cur){ra=pn($('xr1').value);if(!(ra>0))return toast('Enter the amount received')}
+  f.p=r2(f.p-a);t.p=r2(t.p+ra);S.t.push({ty:'tr',a,cur:f.cur,k:f.id,to:t.id,ra,rcur:t.cur,d:$('xd1').value||today(),n:$('xn1').value.trim()});closeSheet();save();toast('Transfer saved',1);
+}
+function xa(k){
+  const A=assets().filter(a=>a.parts.some(p=>!p.sync));
+  if(!A.length)return sheet(`<h3>Transfer asset</h3><p class="mut">You have no manually added assets to move. Synced balances come from the exchange or wallet itself.</p>`);
+  const sel=k?decodeURIComponent(k):A[0].k;
+  sheet(`<h3>Transfer asset</h3><div class="f"><select id="xa_k" class="full" onchange="xap()">${A.map(a=>`<option value="${esc(a.k)}"${a.k===sel?' selected':''}>${esc(a.n)}</option>`).join('')}</select><div><span class="mut">From</span><select id="xa_f"></select></div><div><span class="mut">To</span><select id="xa_t">${opts(ACCS)}</select></div><input id="xa_q" class="full" type="text" inputmode="decimal" placeholder="Quantity"><input id="xa_d" class="full" type="date" value="${today()}"><button class="btn full" onclick="addXA()">Save transfer</button></div>`);xap();
+}
+function xap(){const a=assets().find(x=>x.k===$('xa_k').value);if(!a)return;$('xa_f').innerHTML=a.parts.filter(p=>!p.sync).map(p=>`<option value="${esc(p.a)}">${esc(p.a)} (${num(p.q)})</option>`).join('')}
+function moveAsset(k,from,to,q){
+  const src=S.h.find(h=>keyOf(h)===k&&h.a===from&&!h.sync);if(!src)return 'Nothing to move from '+from;
+  if(src.q<q-1e-12)return 'You only hold '+num(src.q)+' on '+from;
+  const dst=S.h.find(h=>keyOf(h)===k&&h.a===to&&!h.sync);
+  if(dst)dst.q+=q;else S.h.push({...src,id:uid(),a:to,q,sync:undefined,fl:undefined});
+  src.q-=q;if(src.q<=1e-12)S.h=S.h.filter(h=>h!==src);return true;
+}
+function addXA(){
+  const k=$('xa_k').value,from=$('xa_f').value,to=$('xa_t').value,q=pn($('xa_q').value);
+  if(!from||from===to)return toast('Choose two different platforms');if(!(q>0))return toast('Enter a quantity');
+  const r=moveAsset(k,from,to,q);if(r!==true)return toast(r);
+  const a=assets().find(x=>x.k===k);S.t.push({ty:'xf',ak:k,n:a?a.n:k,a:q,from,to,d:$('xa_d').value||today()});closeSheet();save();toast('Transfer saved',1);
+}
+function saveCB(k){
+  k=decodeURIComponent(k);const v=pn($('cbp').value),a=assets().find(x=>x.k===k);S.cb=S.cb||{};
+  if(v>0)S.cb[k]={p:v,cur:a?a.cur:'USD'};else delete S.cb[k];
+  save();ad(encodeURIComponent(k));toast('Saved',1);
+}
 /* asset detail */
 function tvSym(h){
   const s=h.src&&h.src.sym;
@@ -297,14 +399,15 @@ function tvSym(h){
   return x?(M[x]?M[x]+':'+t:null):t;
 }
 function ad(k){
-  k=decodeURIComponent(k);const a=assets().find(x=>x.k===k);if(!a)return;AD=a;const live=window.assetChart&&a.src,T=total(),d=dch(a);
+  k=decodeURIComponent(k);const a=assets().find(x=>x.k===k);if(!a)return;AD=a;const live=window.assetChart&&a.src,T=total(),d=dch(a),P=pl(a);
   sheet(`<div class="sp"><div style="display:flex;gap:12px;align-items:center">${av(a)}<div><b style="font-size:18px">${esc(a.n)}</b><div class="mut">${a.c}${a.parts.length>1?' \u00b7 '+a.parts.length+' platforms':' \u00b7 '+esc(a.parts[0].a)}</div></div></div><button class="ib" onclick="closeSheet()">Close</button></div>
   <div class="big" style="font-size:32px;margin:14px 0 2px">${px(a)}</div><div>${d?chTx(d.a,d.pc)+' <span class="mut">today</span>':''}</div>
   ${live?`<div class="seg" style="margin:14px 0 10px"><button id="m_tv" class="on" onclick="adMode('tv')">TradingView</button><button id="m_sc" onclick="adMode('sc')">Simple chart</button></div><div id="adc" style="height:300px;border-radius:12px;overflow:hidden"></div><div id="adr" class="chips" style="margin:10px 0 0;display:none">${['1D','1W','1M','1Y','5Y'].map(r=>`<button class="chip${r==='1M'?' on':''}" id="r_${r}" onclick="adRange('${r}')">${r}</button>`).join('')}</div>`:'<p class="mut" style="margin:14px 0">Charts and market data are available for assets added through search, in the installed app.</p>'}
   ${live?`<div class="card" style="margin:12px 0" id="adi"><div class="sk" style="margin-bottom:12px"></div><div class="sk" style="margin-bottom:12px;width:70%"></div><div class="sk" style="width:85%"></div></div>`:''}
-  <div class="card" style="margin-top:12px"><h2>Your position</h2><div class="stats"><div><span>Total quantity</span><b>${num(a.q)}</b></div><div><span>Total value</span><b>${eur(a.v)}</b></div><div><span>Share of portfolio</span><b>${T?(a.v/T*100).toFixed(1):0}%</b></div></div>
+  <div class="card" style="margin-top:12px"><h2>Your position</h2><div class="stats"><div><span>Total quantity</span><b>${num(a.q)}</b></div><div><span>Total value</span><b>${eur(a.v)}</b></div><div><span>Share of portfolio</span><b>${T?(a.v/T*100).toFixed(1):0}%</b></div>${P?`<div><span>Unrealised P/L</span><b>${chTx(P.a,P.pc)}</b></div><div><span>Cost</span><b>${eur(P.cost)}</b></div>`:''}</div>
+  <div class="f" style="margin-top:12px"><input id="cbp" class="full" type="text" inputmode="decimal" placeholder="Average buy price per unit (${a.cur})" value="${(S.cb||{})[a.k]?S.cb[a.k].p:''}"><button class="btn g full" onclick="saveCB('${encodeURIComponent(a.k)}')">Save buy price</button></div>
   <h2 style="margin:16px 0 4px">Held on</h2>${a.parts.map(h=>`<div class="r" style="cursor:default"><div class="g"><b>${esc(h.a)}</b><div class="mut">${num(h.q)} \u00b7 ${eur(val(h))}${h.sync?' \u00b7 Synced':''}</div></div>${h.sync?'':`<button class="ib" onclick="hs('${h.id}')">Edit</button><button class="ib" onclick="delH('${h.id}')">Delete</button>`}</div>`).join('')}</div>
-  <button class="btn g" style="width:100%" onclick="closeSheet()">Done</button>`);
+  <div class="f"><button class="btn g" onclick="xa('${encodeURIComponent(a.k)}')">Transfer</button><button class="btn g" onclick="closeSheet()">Done</button></div>`);
   if(live){adMode('tv');window.assetInfo(a).then(r=>{const e=$('adi');if(e)e.innerHTML=r.length?`<h2>Market data</h2><div class="stats">${r.map(x=>`<div><span>${x[0]}</span><b>${esc(x[1])}</b></div>`).join('')}</div>`:'<p class="mut">Market data unavailable.</p>'}).catch(()=>{const e=$('adi');if(e)e.innerHTML='<p class="mut">Market data unavailable.</p>'})}
 }
 function adMode(m){
@@ -325,10 +428,20 @@ async function adRange(r){
     $('adc').innerHTML=`<div id="cl_ad" style="min-height:22px;margin-bottom:6px">${idle}</div>`+chart('ad',pts,250,p=>p?`<b>${fmtP(p.v,cur)}</b> <span class="mut">${p.d}</span>`:idle);
   }catch(e){if($('adc'))$('adc').innerHTML='<p class="mut" style="padding:16px">Chart unavailable right now.</p>'}
 }
-function restore(){try{const o=JSON.parse($('bk').value);if(o.h&&o.t){S=Object.assign({h:[],t:[],s:[],hist:[],fx:0.9,disp:'EUR'},o);save();toast('Backup restored',1)}}catch(e){toast('That backup could not be read')}}
+function restore(){try{const o=JSON.parse($('bk').value);if(o.h&&o.t){S=Object.assign({h:[],t:[],s:[],hist:[],fx:0.9,disp:'EUR',lang:'en',rt:{},cb:{}},o);S.h=S.h.filter(h=>h.c!=='NFTs');save();toast('Backup restored',1)}}catch(e){toast('That backup could not be read')}}
+function setPref(k,v){S[k]=v;save();settings()}
+async function wipe(){if(window.acctOut)await acctOut(true);try{localStorage.clear()}catch(e){}location.reload()}
+function settings(){
+  sheet(`<div class="sp" style="margin-bottom:14px"><h3 style="margin:0">Settings</h3><button class="ib" onclick="closeSheet()">Close</button></div>
+  <div class="card"><h2>Preferences</h2><div class="f"><div><span class="mut">Currency</span><select onchange="setPref('disp',this.value)">${Object.keys(CURS).map(c=>`<option value="${c}"${c===S.disp?' selected':''}>${c} (${CURS[c]})</option>`).join('')}</select></div><div><span class="mut">Language</span><select onchange="setPref('lang',this.value)"><option value="en"${S.lang==='en'?' selected':''}>English</option><option value="es"${S.lang==='es'?' selected':''}>Espa\u00f1ol</option></select></div></div></div>
+  <div class="card"><h2>Data</h2><p class="mut">Prices, exchange rates and connected accounts refresh when you open the app, when you pull down, and every 15 minutes.</p>${window.fullRefresh?'<button class="btn g" style="width:100%" onclick="closeSheet();fullRefresh(true)">Refresh now</button>':''}</div>
+  <div class="card"><h2>Account</h2>${window.acctHTML?acctHTML():'<p class="mut">Accounts and cloud sync are available in the installed app.</p>'}</div>
+  <div class="card"><h2>Backup</h2><textarea id="bk" rows="3" placeholder="Paste a backup here to restore"></textarea><div class="f" style="margin-top:10px"><button class="btn g" onclick="$('bk').value=JSON.stringify(S)">Show backup</button><button class="btn g" onclick="restore()">Restore</button></div></div>
+  <div class="card"><h2>About</h2><p class="mut">Net Worth 1.0. Prices come from Yahoo Finance, CoinGecko and public blockchain data. For information only, not financial advice.</p><button class="btn d" style="width:100%" onclick="ask('Delete all data on this phone?',wipe)">Delete all data on this phone</button></div>`);
+}
 render();
 document.addEventListener('focusout',()=>setTimeout(()=>{const a=document.activeElement;if(PEND&&!(a&&/^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName)))render()},80));
 let ty0=null;
 document.addEventListener('touchstart',e=>{ty0=scrollY<=0?e.touches[0].clientY:null},{passive:true});
-document.addEventListener('touchend',e=>{if(ty0!==null&&e.changedTouches[0].clientY-ty0>110&&window.refresh&&!$('sh').classList.contains('on'))run(refresh);ty0=null},{passive:true});
+document.addEventListener('touchend',e=>{if(ty0!==null&&e.changedTouches[0].clientY-ty0>110&&window.fullRefresh&&!$('sh').classList.contains('on'))fullRefresh(true);ty0=null},{passive:true});
 </script><script src="connectors.js"></script></body></html>

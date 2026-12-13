@@ -25,7 +25,7 @@ const wal=()=>ls('wal'),exs=()=>ls('exs');
 const hm=()=>new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
 const mark=(k,id,o)=>{put(k,ls(k).map(x=>x.id===id?{...x,...o}:x));render()};
 let pick=null,RES=[],tm;
-const msg=t=>{window.ST=t;const e=$('st');if(e)e.textContent=t};
+const msg=t=>{t=tr(t);window.ST=t;const e=$('st');if(e)e.textContent=t};
 const run=async f=>{pb(1);msg('Working…');try{await f();msg('Updated '+hm());toast('Prices updated',1)}catch(e){msg('Error: '+e.message);toast('Error: '+e.message)}finally{pb(0)}};
 const logo=(c,s)=>c==='Crypto'?'https://assets.coincap.io/assets/icons/'+s.toLowerCase()+'@2x.png':'https://financialmodelingprep.com/image-stock/'+s+'.png';
 const hex=b=>[...b].map(x=>x.toString(16).padStart(2,'0')).join('');
@@ -72,10 +72,8 @@ async function choose(i){
   }catch(e){$('sr').innerHTML='<p class="neg">Price unavailable for this listing ('+esc(e.message)+'). Try another result.</p>'}
 }
 async function fxUpdate(){
-  let r;
-  try{r=(await J('https://api.frankfurter.dev/v1/latest?base=USD&symbols=EUR')).rates.EUR}catch(e){}
-  if(!r){try{r=(await J('https://open.er-api.com/v6/latest/USD')).rates.EUR}catch(e){}}
-  if(r>0.3&&r<2){S.fx=r;S.fxt=Date.now()}
+  try{const j=await J('https://api.frankfurter.dev/v1/latest?base=EUR&symbols=USD,GBP,CHF,CAD,AUD,JPY');if(j.rates&&j.rates.USD){S.rt=j.rates;S.fx=1/j.rates.USD;S.fxt=Date.now();return}}catch(e){}
+  try{const r=(await J('https://open.er-api.com/v6/latest/EUR')).rates;if(r&&r.USD){S.rt={USD:r.USD,GBP:r.GBP,CHF:r.CHF,CAD:r.CAD,AUD:r.AUD,JPY:r.JPY};S.fx=1/r.USD;S.fxt=Date.now()}}catch(e){}
 }
 async function refresh(){
   await fxUpdate();
@@ -98,7 +96,7 @@ function setSync(tag,acct,rows,detect){
     if(st){m[k]=m[k]||{n:r.n,c:'Cash',q:1,p:0,cur:'USD'};m[k].p+=r.q*r.p}
     else if(m[k]&&!r.c)m[k].q+=r.q;else m[k]={...r};
   });
-  Object.values(m).filter(r=>r.c==='Cash'||r.q*r.p>0.01).forEach(r=>{
+  Object.values(m).filter(r=>r.c==='Cash'||Math.abs(r.q*r.p)>0.01).forEach(r=>{
     const cr=!r.c&&!r.tok&&!r.n.startsWith('Token');
     S.h.push({id:uid(),n:r.n,c:r.c||'Crypto',a:acct,q:r.q,p:r.p,cur:r.cur||'USD',sync:tag,logo:cr?logo('Crypto',r.n):'',...(r.src?{src:r.src}:cr?{src:{t:'yf',sym:r.n+'-USD'}}:{})});
   });
@@ -209,6 +207,52 @@ Object.entries(EVM).forEach(([k,v])=>{NETS[k]={n:v.n,re:/^0x[a-fA-F0-9]{40}$/}})
 Object.assign(NETS,{trx:{n:'Tron',re:/^T[1-9A-HJ-NP-Za-km-z]{33}$/},xrp:{n:'XRP Ledger',re:/^r[1-9A-HJ-NP-Za-km-z]{24,34}$/},ltc:{n:'Litecoin',re:/^(ltc1[a-z0-9]{20,70}|[LM3][a-km-zA-HJ-NP-Z1-9]{25,40})$/},doge:{n:'Dogecoin',re:/^D[1-9A-HJ-NP-Za-km-z]{25,40}$/},ton:{n:'TON',re:/^(EQ|UQ)[A-Za-z0-9_-]{46}$/}});
 const CGID={POL:'polygon-ecosystem-token',TON:'the-open-network'};
 async function natPrice(s){try{return (await yfPrice(s+'-USD')).p}catch(e){if(CGID[s])return cgPrice(CGID[s]);throw e}}
+const SYMC={'So11111111111111111111111111111111111111112':'SOL'};
+async function tokSym(m){
+  if(SYMC[m])return SYMC[m];
+  try{const ps=(await J('https://api.dexscreener.com/latest/dex/tokens/'+m)).pairs||[],b=ps.find(x=>x.baseToken&&x.baseToken.address===m),q=ps.find(x=>x.quoteToken&&x.quoteToken.address===m);
+    const s=b?b.baseToken.symbol:q?q.quoteToken.symbol:null;if(s)return SYMC[m]=s}catch(e){}
+  return SYMC[m]=m.slice(0,4)+'\u2026';
+}
+function harvest(o,neg,out){
+  if(Array.isArray(o)){o.forEach(x=>harvest(x,neg,out));return}
+  if(o&&typeof o==='object'){
+    if(o.type==='token'&&o.data&&o.data.address&&o.value!==undefined){out.push({mint:o.data.address,q:+o.data.amount,v:+o.value,neg});return}
+    for(const [k,v] of Object.entries(o))harvest(v,neg||/borrow|debt/i.test(k),out);
+  }
+}
+async function jupPos(a){
+  const key=await sec.get('jup_key');
+  if(!key)return{rows:[],wallet:[],note:'Add a free Jupiter API key to include staked JUP and Jupiter positions'};
+  const j=await J('https://api.jup.ag/portfolio/v1/positions/'+a,{headers:{'x-api-key':key}}),rows=[],wallet=[];
+  for(const el of j.elements||[]){
+    const out=[];harvest(el.data,false,out);const nm=el.name||el.label||'Jupiter',isW=el.label==='Wallet'&&el.type==='multiple';
+    for(const t of out){
+      if(!isFinite(t.v)||Math.abs(t.v)<0.01||t.mint==='So11111111111111111111111111111111111111112'&&isW)continue;
+      const s=await tokSym(t.mint),ok=t.q&&isFinite(t.q),sg=t.neg?-1:1;
+      if(isW)wallet.push({n:s,q:Math.abs(t.q),p:Math.abs(t.v)/Math.abs(t.q),tok:1});
+      else rows.push({n:s+' ('+nm+')',q:ok?sg*Math.abs(t.q):sg,p:ok?Math.abs(t.v)/Math.abs(t.q):Math.abs(t.v),c:'DeFi'});
+    }
+  }
+  return{rows,wallet,note:rows.length?'':'No Jupiter positions found'};
+}
+const usdOf=o=>{for(const k of ['usdValue','valueUsd','totalUsdValue','totalValueUsd','marketValueRefreshed','marketValue','netAccountValue','value']){if(o[k]!==undefined&&o[k]!==null&&o[k]!==''&&isFinite(+o[k]))return +o[k]}return NaN};
+function kHarvest(o,neg,out){
+  if(Array.isArray(o)){o.forEach(x=>kHarvest(x,neg,out));return}
+  if(o&&typeof o==='object'){
+    const m=o.mintAddress||o.mint||o.tokenMint,u=usdOf(o);
+    if(typeof m==='string'&&isFinite(u)&&u!==0){out.push({mint:m,v:u,neg});return}
+    for(const [k,v] of Object.entries(o))kHarvest(v,neg||/borrow|debt/i.test(k),out);
+  }
+}
+async function kaminoPos(a){
+  const rows=[],notes=[],g=async u=>{try{return await J(u)}catch(e){return null}};
+  const ob=await g('https://api.kamino.finance/kamino-market/7u3HeHxYDLhnCoErrtycNokbQYbWGzLs6JSDqGAv5PfF/users/'+a+'/obligations');
+  if(ob){const out=[];kHarvest(ob,false,out);for(const t of out){const s=await tokSym(t.mint);rows.push({n:s+' (Kamino Lend)',q:t.neg?-1:1,p:Math.abs(t.v),c:'DeFi'})}}
+  const kv=await g('https://api.kamino.finance/kvaults/users/'+a+'/positions');
+  if(kv)(Array.isArray(kv)?kv:(kv.positions||[])).forEach(p=>{const u=usdOf(p);if(isFinite(u)&&u>0.01)rows.push({n:(p.tokenSymbol||p.symbol||'Vault')+' (Kamino Earn)',q:1,p:u,c:'DeFi'});else notes.push('Kamino Earn vault found, value unreadable')});
+  return{rows,note:[...new Set(notes)].join(' \u00b7 ')||(rows.length?'':'No Kamino positions found')};
+}
 const WS={
   async sol(a){
     const rpc=(m,p)=>JX('https://api.mainnet-beta.solana.com',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method:m,params:p})}).then(r=>{if(r.error)throw new Error(r.error.message);return r.result});
@@ -217,7 +261,10 @@ const WS={
     const tk=t.value.map(x=>x.account.data.parsed.info).filter(i=>i.tokenAmount.uiAmount>0),rows=[{n:'SOL',q:sol,p:await natPrice('SOL')}];
     let tp={};if(tk.length){try{tp=await CJ(CG+'/simple/token_price/solana?contract_addresses='+tk.map(i=>i.mint).join(',')+'&vs_currencies=usd')}catch(e){}}
     tk.forEach(i=>{const p=tp[i.mint]&&tp[i.mint].usd;if(p)rows.push({n:'Token '+i.mint.slice(0,4)+'\u2026',q:i.tokenAmount.uiAmount,p,tok:1})});
-    return rows},
+    const dn=[];let all=rows;
+    try{const j=await jupPos(a);if(j.wallet.length){all=all.filter(r=>!r.tok);all.push(...j.wallet)}all.push(...j.rows);if(j.note)dn.push(j.note)}catch(e){dn.push('Jupiter: '+e.message)}
+    try{const k=await kaminoPos(a);all.push(...k.rows);if(k.note)dn.push(k.note)}catch(e){dn.push('Kamino: '+e.message)}
+    all.note=dn.join(' \u00b7 ');return all},
   async btc(a){const j=await J('https://blockstream.info/api/address/'+a),c=j.chain_stats,m=j.mempool_stats;return [{n:'BTC',q:(c.funded_txo_sum-c.spent_txo_sum+m.funded_txo_sum-m.spent_txo_sum)/1e8,p:await natPrice('BTC')}]},
   async trx(a){const j=await J('https://api.trongrid.io/v1/accounts/'+a),d=(j.data&&j.data[0])||{},rows=[{n:'TRX',q:(d.balance||0)/1e6,p:await natPrice('TRX')}];const u=(d.trc20||[]).map(o=>o['TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t']).find(Boolean);if(u)rows.push({n:'USDT',q:u/1e6,p:1});return rows},
   async xrp(a){const j=await JX('https://s1.ripple.com:51234/',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({method:'account_info',params:[{account:a,ledger_index:'validated'}]})});if(!j.result||!j.result.account_data)throw new Error((j.result&&j.result.error_message)||'Account not found or not activated');return [{n:'XRP',q:+j.result.account_data.Balance/1e6,p:await natPrice('XRP')}]},
@@ -231,6 +278,7 @@ Object.keys(EVM).forEach(k=>{WS[k]=async a=>{
   const rows=[{n:c.nat,q:Number(BigInt(r.result))/1e18,p:await natPrice(c.nat)}];
   if(c.bs){try{(await J(c.bs+'/api/v2/addresses/'+a+'/token-balances')).forEach(x=>{const tk=x.token||{},rate=+tk.exchange_rate;if(tk.type==='ERC-20'&&rate>0&&tk.symbol){const q=Number(BigInt(x.value))/Math.pow(10,+tk.decimals||18);if(q*rate>0.01)rows.push({n:tk.symbol.toUpperCase(),q,p:rate,tok:1})}})}catch(e){}}
   return rows}});
+async function saveJup(){const v=$('jk').value.trim();if(!v)return toast('Paste your Jupiter API key');await sec.set('jup_key',v);try{localStorage.setItem('jup_set','1')}catch(e){}window.CLR=1;render();toast('Jupiter key saved',1)}
 function addWallet(){
   const net=$('sn').value,a=$('sa').value.trim();
   if(!NETS[net].re.test(a))return toast('That does not look like a valid '+NETS[net].n+' address');
@@ -240,7 +288,7 @@ async function syncWallet(id,q){
   const w=wal().find(x=>x.id===id);if(!w)return;pb(1);
   try{
     const rows=await WS[w.net||'sol'](w.addr);S.h=S.h.filter(h=>h.sync!=='sol:'+id);setSync('w:'+w.id,w.label,rows);
-    mark('wal',id,{ok:1,m:'Synced '+hm()+' \u00b7 '+rows.length+' assets'});if(!q)toast(w.label+' synced',1);
+    mark('wal',id,{ok:1,m:'Synced '+hm()+' \u00b7 '+rows.length+' assets'+(rows.note?' \u00b7 '+rows.note:'')});if(!q)toast(w.label+' synced',1);
   }catch(err){mark('wal',id,{ok:0,m:String(err.message||err)});if(!q)toast('Sync failed. See details under the wallet.')}
   finally{pb(0)}
 }
@@ -259,11 +307,11 @@ async function assetInfo(h){
   const rows=[];
   if(h.src.t==='yf'){
     const m=(await YJ(YF+'/v8/finance/chart/'+encodeURIComponent(h.src.sym)+'?range=1d&interval=1d')).chart.result[0].meta,c=m.currency,P=v=>v!=null?fmtP(v,c):null;
-    rows.push(['Day range',m.regularMarketDayLow!=null?P(m.regularMarketDayLow)+' - '+P(m.regularMarketDayHigh):null],['52-week range',m.fiftyTwoWeekLow!=null?P(m.fiftyTwoWeekLow)+' - '+P(m.fiftyTwoWeekHigh):null],['Previous close',P(m.chartPreviousClose)],['Volume',m.regularMarketVolume?m.regularMarketVolume.toLocaleString('en'):null],['Exchange',m.fullExchangeName||m.exchangeName],['Type',m.instrumentType]);
+    rows.push(['Day range',m.regularMarketDayLow!=null?P(m.regularMarketDayLow)+' - '+P(m.regularMarketDayHigh):null],['52-week range',m.fiftyTwoWeekLow!=null?P(m.fiftyTwoWeekLow)+' - '+P(m.fiftyTwoWeekHigh):null],['Previous close',P(m.chartPreviousClose)],['Volume',m.regularMarketVolume?m.regularMarketVolume.toLocaleString(LOC()):null],['Exchange',m.fullExchangeName||m.exchangeName],['Type',m.instrumentType]);
   }
   if(h.c==='Crypto'){try{
     const s=(h.src.t==='yf'?h.src.sym.replace(/-USD$/,''):h.n).toLowerCase(),a=(await CJ(CG+'/coins/markets?vs_currency=usd&symbols='+s))[0];
-    if(a)rows.push(['Market cap',a.market_cap?'$'+a.market_cap.toLocaleString('en'):null],['Rank',a.market_cap_rank?'#'+a.market_cap_rank:null],['24h volume',a.total_volume?'$'+a.total_volume.toLocaleString('en'):null],['All-time high',a.ath?'$'+a.ath.toLocaleString('en'):null],['Circulating supply',a.circulating_supply?Math.round(a.circulating_supply).toLocaleString('en'):null]);
+    if(a)rows.push(['Market cap',a.market_cap?'$'+a.market_cap.toLocaleString(LOC()):null],['Rank',a.market_cap_rank?'#'+a.market_cap_rank:null],['24h volume',a.total_volume?'$'+a.total_volume.toLocaleString(LOC()):null],['All-time high',a.ath?'$'+a.ath.toLocaleString(LOC()):null],['Circulating supply',a.circulating_supply?Math.round(a.circulating_supply).toLocaleString(LOC()):null]);
   }catch(e){}}
   return rows.filter(r=>r[1]);
 }
@@ -289,13 +337,75 @@ const item=(t,s,st,a,r)=>`<div class="r"><div class="g"><b>${esc(t)}</b><div cla
 const wsub=w=>(NETS[w.net||'sol']||NETS.sol).n+' \u00b7 '+w.addr.slice(0,6)+'\u2026'+w.addr.slice(-4);
 function exsel(){const o=$('et').value==='okx';$('ep').style.display=o?'':'none';$('eh').style.display=o?'':'none'}
 window.afterRender=()=>{if($('et'))exsel()};
-V.Connect=()=>`<div class="card"><h2>Live prices</h2><p class="mut">Prices and the USD/EUR rate refresh every minute while the app is open. Exchanges re-sync every 2 minutes.</p><div class="f"><button class="btn" onclick="run(refresh)">Refresh prices</button><button class="btn g" onclick="syncAll()">Sync all accounts</button></div></div>
-<div class="card"><h2>Wallets</h2><p class="mut">Public address only. No keys or signing. Pick the network first.</p>${wal().map(w=>item(w.label,wsub(w),w,`syncWallet('${w.id}')`,`delWallet('${w.id}')`)).join('')}<div class="f" style="margin-top:10px"><select id="sn" class="full">${Object.entries(NETS).map(([k,v])=>`<option value="${k}">${v.n}</option>`).join('')}</select><input id="sl" class="full" placeholder="Label (optional)"><input id="sa" class="full" placeholder="Wallet address"><button class="btn full" onclick="addWallet()">Add and sync wallet</button></div></div>
+V.Connect=()=>`<div class="card"><h2>Live prices</h2><p class="mut">Everything refreshes when you open the app, when you pull down, and every 15 minutes.</p><div class="f"><button class="btn" onclick="fullRefresh(true)">Refresh prices</button><button class="btn g" onclick="syncAll()">Sync all accounts</button></div></div>
+<div class="card"><h2>Wallets</h2><p class="mut">Public address only. No keys or signing. Pick the network first.</p>${wal().map(w=>item(w.label,wsub(w),w,`syncWallet('${w.id}')`,`delWallet('${w.id}')`)).join('')}<div class="f" style="margin-top:10px"><select id="sn" class="full">${Object.entries(NETS).map(([k,v])=>`<option value="${k}">${v.n}</option>`).join('')}</select><input id="sl" class="full" placeholder="Label (optional)"><input id="sa" class="full" placeholder="Wallet address"><button class="btn full" onclick="addWallet()">Add and sync wallet</button></div><div class="f" style="margin-top:14px"><input id="jk" class="full" placeholder="Jupiter API key (free, adds staked JUP and DeFi)"><button class="btn g full" onclick="saveJup()">Save Jupiter key${localStorage.getItem('jup_set')?' (saved)':''}</button></div></div>
 <div class="card"><h2>Exchanges</h2><p class="mut">Use read-only API keys. They are stored encrypted on this phone. Bybit connections also record card spending in Cash flow.</p>${exs().map(e=>item(e.label,EX[e.type].n,e,`syncEx('${e.id}')`,`delEx('${e.id}')`)).join('')}<div class="f" style="margin-top:10px"><select id="et" class="full" onchange="exsel()"><option value="bybit">Bybit (EU)</option><option value="okx">OKX</option><option value="kraken">Kraken</option></select><input id="en" class="full" placeholder="Label (optional)"><input id="ek" class="full" placeholder="API key"><input id="es" class="full" placeholder="API secret"><input id="ep" class="full" placeholder="Passphrase" style="display:none"><select id="eh" class="full" style="display:none"><option value="">OKX region: detect automatically</option><option value="https://www.okx.com">Global</option><option value="https://eea.okx.com">EU</option><option value="https://app.okx.com">US</option></select><button class="btn full" onclick="addEx()">Connect and sync</button></div></div>`;
 render();
-const auto=()=>{refresh().then(()=>{msg('Live · '+hm());backfill().catch(()=>{})}).catch(()=>msg('Offline · prices may be outdated')).finally(()=>{if(!window.LIVE){window.LIVE=true;render()}})};
-auto();setInterval(auto,60000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)auto()});
-setTimeout(()=>syncAll(true),3000);
-const syncExAll=async q=>{for(const e of exs())await syncEx(e.id,q)};
-setInterval(()=>syncExAll(true),120000);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)syncExAll(true)});
+let LASTR=0,BUSYR=false;
+async function fullRefresh(manual){
+  if(BUSYR)return;BUSYR=true;LASTR=Date.now();pb(1);
+  try{await refresh();msg('Live \u00b7 '+hm());backfill().catch(()=>{})}catch(e){msg('Offline \u00b7 prices may be outdated')}
+  try{await syncAll(true)}catch(e){}
+  if(AC.u&&AC.u.ver)cloudSync(true).catch(()=>{});
+  BUSYR=false;pb(0);if(manual)toast('Updated',1);
+}
+/* ---------- account + cloud sync (Firebase REST) ---------- */
+const fbc=()=>{try{return JSON.parse(localStorage.getItem('fbcfg'))||{}}catch(e){return{}}};
+const fbOK=()=>{const x=fbc();return !!(x.apiKey&&x.dbUrl)};
+const AC={u:null,tok:null,t:0,last:0,msg:''};
+const FBE={EMAIL_EXISTS:'This email already has an account.',INVALID_LOGIN_CREDENTIALS:'Wrong email or password.',EMAIL_NOT_FOUND:'No account with this email.',INVALID_PASSWORD:'Wrong email or password.',WEAK_PASSWORD:'The password is too weak (use at least 8 characters).',INVALID_EMAIL:'That email address is not valid.',TOO_MANY_ATTEMPTS_TRY_LATER:'Too many attempts. Try again later.',USER_DISABLED:'This account is disabled.',OPERATION_NOT_ALLOWED:'Email and password sign-in is not enabled in your Firebase project.',CREDENTIAL_TOO_OLD_LOGIN_AGAIN:'Please sign in again.',TOKEN_EXPIRED:'Please sign in again.',INVALID_ID_TOKEN:'Please sign in again.',MISSING_PASSWORD:'Enter a password.'};
+async function fbCall(ep,body){
+  const r=await JX('https://identitytoolkit.googleapis.com/v1/accounts:'+ep+'?key='+fbc().apiKey,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  if(r.error){const m=String(r.error.message||'').split(/[ :]/)[0];throw new Error(FBE[m]||r.error.message||'Request failed')}return r;
+}
+async function acctSet(r){AC.tok=r.idToken||r.id_token;AC.t=Date.now();const rt=r.refreshToken||r.refresh_token;if(rt)await sec.set('fb_rt',rt)}
+async function acctLookup(){const r=await fbCall('lookup',{idToken:AC.tok}),u=r.users&&r.users[0];if(!u)throw new Error('Account not found');AC.u={uid:u.localId,email:u.email,ver:!!u.emailVerified};return AC.u}
+async function acctRefresh(){
+  const rt=await sec.get('fb_rt');if(!rt)throw new Error('Please sign in again.');
+  const r=await JX('https://securetoken.googleapis.com/v1/token?key='+fbc().apiKey,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'grant_type=refresh_token&refresh_token='+encodeURIComponent(rt)});
+  if(r.error)throw new Error('Please sign in again.');await acctSet(r);
+}
+async function acctEnsure(){if(AC.tok&&Date.now()-AC.t<3e6)return;await acctRefresh()}
+async function acctInit(){if(!fbOK()||!(await sec.get('fb_rt')))return;try{await acctRefresh();await acctLookup();if(AC.u.ver)await cloudSync(true,true)}catch(e){AC.u=null;AC.tok=null}}
+async function acctUp(){
+  const e=$('ae').value.trim(),p=$('ap').value;if(!e||p.length<8)return toast('Enter your email and a password of at least 8 characters');
+  pb(1);try{const r=await fbCall('signUp',{email:e,password:p,returnSecureToken:true});await acctSet(r);await fbCall('sendOobCode',{requestType:'VERIFY_EMAIL',idToken:AC.tok});await acctLookup();toast('Account created. Check your email to verify it.',1)}catch(x){toast(x.message)}finally{pb(0);settings()}
+}
+async function acctIn(){
+  const e=$('ae').value.trim(),p=$('ap').value;if(!e||!p)return toast('Enter your email and password');
+  pb(1);try{const r=await fbCall('signInWithPassword',{email:e,password:p,returnSecureToken:true});await acctSet(r);await acctLookup();if(AC.u.ver)await cloudSync(false,true);else toast('Please verify your email first.',1)}catch(x){toast(x.message)}finally{pb(0);settings()}
+}
+async function acctForgot(){const e=$('ae').value.trim();if(!e)return toast('Enter your email first');try{await fbCall('sendOobCode',{requestType:'PASSWORD_RESET',email:e});toast('Password reset email sent',1)}catch(x){toast(x.message)}}
+async function acctResend(){try{await acctEnsure();await fbCall('sendOobCode',{requestType:'VERIFY_EMAIL',idToken:AC.tok});toast('Verification email sent',1)}catch(x){toast(x.message)}}
+async function acctCheck(){try{await acctEnsure();await acctLookup();if(AC.u.ver){toast('Email verified',1);await cloudSync(false,true)}else toast('Not verified yet. Open the link in the email first.')}catch(x){toast(x.message)}settings()}
+async function acctPw(){
+  const c0=$('ac1').value,n=$('ac2').value;if(n.length<8)return toast('The new password needs at least 8 characters');
+  try{const r=await fbCall('signInWithPassword',{email:AC.u.email,password:c0,returnSecureToken:true});await acctSet(r);const r2=await fbCall('update',{idToken:AC.tok,password:n,returnSecureToken:true});await acctSet(r2);toast('Password changed',1)}catch(x){toast(x.message)}settings();
+}
+async function acctOut(silent){AC.u=null;AC.tok=null;await sec.del('fb_rt');if(!silent){toast('Signed out',1);settings()}}
+function acctDel(){ask('Delete your account and cloud data? Data on this phone stays.',async()=>{try{await acctEnsure();await JX(fbc().dbUrl+'/users/'+AC.u.uid+'.json?auth='+AC.tok,{method:'DELETE'});await fbCall('delete',{idToken:AC.tok});await acctOut(true);toast('Account deleted',1)}catch(x){toast(x.message)}settings()})}
+function fbSave(){const a=$('fa').value.trim(),d=$('fd').value.trim().replace(/\/+$/,'');if(!a||!/^https:\/\//.test(d))return toast('Enter the API key and the database URL (https://...)');try{localStorage.setItem('fbcfg',JSON.stringify({apiKey:a,dbUrl:d}))}catch(e){}toast('Saved',1);settings()}
+async function cloudGet(){await acctEnsure();const r=await JX(fbc().dbUrl+'/users/'+AC.u.uid+'.json?auth='+AC.tok);if(r&&r.error)throw new Error(String(r.error));return r}
+async function cloudPut(){await acctEnsure();const r=await JX(fbc().dbUrl+'/users/'+AC.u.uid+'.json?auth='+AC.tok,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({u:S.u||Date.now(),d:JSON.stringify(S)})});if(r&&r.error)throw new Error(String(r.error));AC.last=Date.now();AC.msg=''}
+function applyCloud(o){S=Object.assign({h:[],t:[],s:[],hist:[],fx:0.9,disp:'EUR',lang:'en',rt:{},cb:{}},JSON.parse(o.d));S.h=S.h.filter(h=>h.c!=='NFTs');S.u=o.u;AC.last=Date.now();save(true)}
+function useCloud(){applyCloud(window.CLOUD);closeSheet();toast('Account data loaded',1)}
+async function usePhone(){S.u=Date.now();closeSheet();try{await cloudPut();toast('Cloud updated',1)}catch(e){toast(e.message)}}
+async function cloudSync(quiet,first){
+  if(!AC.u||!AC.u.ver)return;
+  try{
+    const o=await cloudGet();
+    if(!o||!o.d){await cloudPut();if(!quiet)toast('Cloud sync is on',1);return}
+    if(first&&S.h.length&&o.u!==S.u){window.CLOUD=o;sheet(`<h3>Which data do you want to keep?</h3><p class="mut">This phone and your account both have data.</p><div class="f"><button class="btn g" onclick="useCloud()">Use account data</button><button class="btn" onclick="usePhone()">Keep data from this phone</button></div>`);return}
+    if(o.u>(S.u||0))applyCloud(o);else if((S.u||0)>o.u)await cloudPut();else AC.last=Date.now();
+    if(!quiet)toast('Synced',1);
+  }catch(e){AC.msg=e.message;if(!quiet)toast(e.message)}
+}
+let CT;window.afterSave=()=>{if(!AC.u||!AC.u.ver)return;clearTimeout(CT);CT=setTimeout(()=>cloudPut().catch(e=>{AC.msg=e.message}),8000)};
+window.acctHTML=()=>{
+  if(!fbOK())return `<p class="mut">Create a free Firebase project to turn on accounts and cloud sync, then paste its Web API key and Realtime Database URL here. The steps are in the README.</p><div class="f"><input id="fa" class="full" placeholder="Firebase Web API key"><input id="fd" class="full" placeholder="Database URL (https://...firebaseio.com)"><button class="btn full" onclick="fbSave()">Save</button></div>`;
+  if(!AC.u)return `<p class="mut">Sign in to back up your data in the cloud and use it on other devices. Your exchange keys never leave this phone.</p><div class="f"><input id="ae" class="full" type="email" placeholder="Email" autocapitalize="none"><input id="ap" class="full" type="password" placeholder="Password"><button class="btn" onclick="acctIn()">Sign in</button><button class="btn g" onclick="acctUp()">Create account</button><button class="btn g full" onclick="acctForgot()">Forgot password?</button></div>`;
+  if(!AC.u.ver)return `<p><b>${esc(AC.u.email)}</b></p><p class="mut">Check your inbox and open the verification link. Cloud sync starts once your email is verified.</p><div class="f"><button class="btn" onclick="acctCheck()">I have verified</button><button class="btn g" onclick="acctResend()">Resend email</button><button class="btn g full" onclick="acctOut()">Sign out</button></div>`;
+  return `<p><b>${esc(AC.u.email)}</b></p><p class="mut">Cloud sync is on${AC.last?' \u00b7 last sync '+new Date(AC.last).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}):''}${AC.msg?' \u00b7 '+esc(AC.msg):''}</p><div class="f"><button class="btn" onclick="cloudSync(false).then(settings)">Sync now</button><button class="btn g" onclick="acctOut()">Sign out</button><input id="ac1" class="full" type="password" placeholder="Current password"><input id="ac2" class="full" type="password" placeholder="New password"><button class="btn g full" onclick="acctPw()">Change password</button><button class="btn d full" onclick="acctDel()">Delete account</button></div>`;
+};
+acctInit().finally(()=>{fullRefresh();setInterval(()=>fullRefresh(),15*60000)});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&Date.now()-LASTR>60000)fullRefresh()});
